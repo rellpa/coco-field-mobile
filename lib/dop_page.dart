@@ -5,7 +5,9 @@ import 'doc_slots.dart';
 import 'dop.dart';
 import 'evidence.dart';
 import 'form_kit.dart';
+import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
+import 'polygon_editor.dart' show LocationSource;
 import 'server.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -16,7 +18,10 @@ import 'theme.dart';
 class DopPage extends StatefulWidget {
   const DopPage({super.key, required this.store, required this.user, this.api, this.submit,
       this.kebunLabels = const {}, this.petaniLabels = const {}, this.picker = const PlatformEvidencePicker(),
-      this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'), this.now, this.onWork});
+      this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'), this.now, this.onWork,
+      this.location});
+  /// GPS untuk cek lokasi vs batas kebun task saat tandai selesai.
+  final LocationSource? location;
   /// Kerjakan task Monev: buka Kunjungan kebun dengan kebun, bagian, dan tanggal task (null = tombol disabled).
   final Future<void> Function(DopTask t, String kebunId)? onWork;
   final DraftStore store;
@@ -130,7 +135,8 @@ class _DopPageState extends State<DopPage> {
     try {
       final err = await _send(a);
       if (err != null) return err;
-      setState(() { _apply(a); _msg = a.kind == 'DOP_DONE' ? '${a.taskCode} ditandai selesai' : 'Alasan ${a.taskCode} terkirim'; });
+      setState(() { _apply(a); _msg = (a.kind == 'DOP_DONE' ? '${a.taskCode} ditandai selesai' : 'Alasan ${a.taskCode} terkirim') +
+          (a.geo == null ? '' : ' · ${geoLabel(a.geo).text}'); });
       return null;
     } on ApiException catch (e) {
       _queue = [..._queue, a];
@@ -348,14 +354,17 @@ class _DopPageState extends State<DopPage> {
       context: context,
       isScrollControlled: true,
       builder: (_) => _ActionSheet(task: t, kind: kind, picker: widget.picker, evidenceStore: widget.evidenceStore,
-          onSubmit: _submitAction, now: widget.now),
+          onSubmit: _submitAction, now: widget.now,
+          geo: (t) => captureGeo(widget.location, widget.store, widget.user.id, t.kebunIds, now: () => widget.now ?? DateTime.now())),
     );
   }
 }
 
 class _ActionSheet extends StatefulWidget {
   const _ActionSheet({required this.task, required this.kind, required this.picker, required this.evidenceStore,
-      required this.onSubmit, this.now});
+      required this.onSubmit, this.now, this.geo});
+  /// Cek lokasi task (null = tidak dicek).
+  final Future<Map<String, dynamic>> Function(DopTask)? geo;
   final DopTask task;
   final String kind;
   final EvidencePicker picker;
@@ -434,7 +443,10 @@ class _ActionSheetState extends State<_ActionSheet> {
       if (ok != true || !mounted) return;
     }
     setState(() { _busy = true; _err = ''; });
-    final a = DopAction.create(kind: widget.kind, t: t, text: _text.text, evidence: _ev, id: _id, now: widget.now);
+    // Cek lokasi hanya untuk tandai selesai task berkebun: ditandai untuk review, tidak menghalangi.
+    final geo = _done && t.kebunIds.isNotEmpty && widget.geo != null ? await widget.geo!(t) : null;
+    if (!mounted) return;
+    final a = DopAction.create(kind: widget.kind, t: t, text: _text.text, evidence: _ev, id: _id, now: widget.now, geo: geo);
     final err = await widget.onSubmit(a);
     if (!mounted) return;
     if (err == null) {

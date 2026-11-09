@@ -15,8 +15,12 @@ import 'tile_fetch_io.dart' if (dart.library.js_interop) 'tile_fetch_web.dart' a
 
 const esriTileUrl =
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-const esriMaxZoom = 17;
-const maxSavedTiles = 500;
+/// Zoom asli Esri tertinggi yang berisi foto di area kerja (dicek 2026-11-09:
+/// z19–20 hanya gambar "Map data not yet available"). Di atasnya diperbesar.
+const esriMaxZoom = 18;
+/// Zoom tampil maksimum (gambar z18 diperbesar) — cukup jelas untuk menandai kebun.
+const mapMaxZoom = 20.0;
+const maxSavedTiles = 1000;
 
 /// Satu cache untuk semua TileLayer. Masa segar 1 tahun: tile yang pernah
 /// dilihat/disimpan tetap dipakai walau tanpa sinyal (default flutter_map
@@ -52,6 +56,15 @@ List<TileXYZ> tilesForArea({required double south, required double west, require
   }
   return out;
 }
+
+/// Satu-satunya peta dasar app: satelit Esri (owner 2026-11-09), pakai cache offline.
+TileLayer esriTileLayer() => TileLayer(
+      urlTemplate: esriTileUrl,
+      userAgentPackageName: 'id.co.beraucoal.cocoa_field_mobile',
+      maxNativeZoom: esriMaxZoom,
+      maxZoom: mapMaxZoom,
+      tileProvider: NetworkTileProvider(cachingProvider: mapCache),
+    );
 
 String esriUrlFor(TileXYZ t) =>
     esriTileUrl.replaceFirst('{z}', '${t.z}').replaceFirst('{y}', '${t.y}').replaceFirst('{x}', '${t.x}');

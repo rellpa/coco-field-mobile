@@ -12,7 +12,7 @@ void main() {
 
   test('tilesForArea menghitung semua zoom dan URL Esri {z}/{y}/{x}', () {
     final t = tilesForArea(south: 2.149, west: 117.499, north: 2.151, east: 117.501, fromZoom: 16);
-    expect(t.map((e) => e.z).toSet(), {16, 17});
+    expect(t.map((e) => e.z).toSet(), {16, 17, 18});
     expect(t.length, lessThan(20));
     final u = esriUrlFor((z: 17, x: 10, y: 20));
     expect(u, endsWith('/tile/17/20/10'));

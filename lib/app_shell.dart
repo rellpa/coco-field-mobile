@@ -9,6 +9,7 @@ import 'gap_page.dart';
 import 'home_page.dart';
 import 'install_prompt.dart';
 import 'main.dart' show DraftStore;
+import 'kebun_geo.dart';
 import 'offline_map.dart';
 import 'server.dart';
 import 'session.dart';
@@ -148,6 +149,16 @@ class _AppShellState extends State<AppShell> {
       } on ApiException {
         // layar Tugas saya bisa memperbarui sendiri
       }
+      // Boundary kebun untuk Peta kebun & cek lokasi form (gagal → pakai data lama).
+      try {
+        final kg = await fetchKebunGeo(_api,
+            petaniNames: {for (final p in b.petani) '${p['id']}': '${p['nama_lengkap'] ?? ''}'});
+        await writeKebunGeo(widget.store, s.user.id, kg, DateTime.now().toIso8601String());
+      } on ApiUnauthorized {
+        rethrow;
+      } on ApiException {
+        // dicoba lagi saat perbarui berikutnya
+      }
     } on ApiUnauthorized {
       _expired();
     } on ApiException catch (e) {
@@ -166,19 +177,21 @@ class _AppShellState extends State<AppShell> {
   Future<void> _offerMaps(BootstrapData b) async {
     final maps = _maps;
     if (maps == null || maps.running || !(widget.mapReady?.call() ?? true)) return;
-    final missing = await maps.missingFor(b.petani);
+    final (kebun, _) = await readKebunGeo(widget.store, b.userId);
+    final missing = await maps.missingFor(b.petani, kebun: kebun, kampungId: _session?.user.kampungId ?? '');
     if (missing.isEmpty || !mounted) return;
     final first = maps.savedCount == 0;
     final pts = petaniPoints(b.petani).length;
+    final kb = kebun.where((k) => k.bounds != null).length;
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       key: const Key('mapOffer'),
       icon: const Icon(Icons.download_for_offline_outlined, color: KC.green, size: 32),
       title: Text(first ? 'Unduh peta offline?' : 'Perbarui peta offline?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(first
-            ? 'Peta satelit di sekitar $pts titik petani (radius ${prefetchRadiusM.round()} m) disimpan di HP, '
-              'supaya peta tetap tampil di kebun tanpa sinyal.'
-            : 'Ada peta baru yang belum tersimpan (petani baru atau unduhan sebelumnya belum selesai).'),
+            ? 'Peta satelit di sekitar $pts titik petani (radius ${prefetchRadiusM.round()} m) dan $kb kebun '
+              '(detail tertinggi, bisa di-zoom dekat) disimpan di HP, supaya peta tetap tampil di kebun tanpa sinyal.'
+            : 'Ada peta baru yang belum tersimpan (petani/kebun baru atau unduhan sebelumnya belum selesai).'),
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

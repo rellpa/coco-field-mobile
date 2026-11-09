@@ -190,7 +190,7 @@ List<String> dopBypassImpact(DopTask t) {
 /// Satu aksi DOP yang disimpan di HP sampai diterima server.
 class DopAction {
   DopAction({required this.id, required this.kind, required this.taskId, required this.taskCode,
-      required this.text, required this.at, this.evidence = const []});
+      required this.text, required this.at, this.evidence = const [], this.geo});
   final String id;
   /// `DOP_DONE` atau `DOP_REASON`.
   final String kind;
@@ -200,21 +200,24 @@ class DopAction {
   /// Waktu kegiatan (UTC ISO) = done_at; tetap sama saat kirim ulang (hash stabil).
   final String at;
   final List<EvidenceFile> evidence;
+  /// Cek lokasi saat tandai selesai (hanya DOP_DONE dengan kebun), dikirim sebagai `geo_check`.
+  final Map<String, dynamic>? geo;
 
   static DopAction create({required String kind, required DopTask t, required String text,
-      List<EvidenceFile> evidence = const [], String? id, DateTime? now}) =>
+      List<EvidenceFile> evidence = const [], String? id, DateTime? now, Map<String, dynamic>? geo}) =>
       DopAction(id: id ?? newClientSubmissionId(), kind: kind, taskId: t.id, taskCode: t.code, text: text.trim(),
-          at: (now ?? DateTime.now()).toUtc().toIso8601String(), evidence: evidence);
+          at: (now ?? DateTime.now()).toUtc().toIso8601String(), evidence: evidence, geo: geo);
 
   Map<String, dynamic> toJson() => {'id': id, 'kind': kind, 'taskId': taskId, 'taskCode': taskCode, 'text': text,
-    'at': at, 'evidence': [for (final e in evidence) e.toJson()]};
+    'at': at, 'evidence': [for (final e in evidence) e.toJson()], 'geo': geo};
 
   static DopAction? fromJson(Object? j) {
     if (j is! Map || j['id'] is! String || !uuidV4Pattern.hasMatch(j['id'] as String)) return null;
     if (j['kind'] != 'DOP_DONE' && j['kind'] != 'DOP_REASON') return null;
     return DopAction(id: j['id'] as String, kind: j['kind'] as String, taskId: _s(j['taskId']),
         taskCode: _s(j['taskCode']), text: _s(j['text']), at: _s(j['at']),
-        evidence: j['evidence'] is List ? [for (final e in j['evidence'] as List) ?EvidenceFile.fromJson(e)] : const []);
+        evidence: j['evidence'] is List ? [for (final e in j['evidence'] as List) ?EvidenceFile.fromJson(e)] : const [],
+        geo: j['geo'] is Map ? Map<String, dynamic>.from(j['geo'] as Map) : null);
   }
 
   /// Payload `mobile_submission` (field yang dibaca server: task_id, catatan_hasil,
@@ -229,6 +232,7 @@ class DopAction {
       'catatan_hasil': text,
       'lampiran': [for (final e in evidence) uploaded[e.id]!['id']],
       'done_at': at,
+      'geo_check': ?geo,
     } else
       'alasan': text,
     'submitted_by': {'id': userId, 'username': username},

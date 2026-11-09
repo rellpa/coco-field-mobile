@@ -5,6 +5,7 @@ import 'evidence.dart';
 import 'form_kit.dart';
 import 'gap.dart';
 import 'gap_page.dart' show fmtScore;
+import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
 import 'monev.dart';
 import 'monev_dev.dart';
@@ -155,6 +156,10 @@ class _MonevPageState extends State<MonevPage> {
 
   Future<void> _save(MonevDraft d) async {
     d.at = _now.toUtc().toIso8601String();
+    // Cek lokasi vs batas kebun: hanya ditandai untuk review, tidak menghalangi.
+    if (d.state != 'SENT') {
+      d.geo = mergeGeo(d.geo, await captureGeo(widget.location, widget.store, widget.user.id, [d.kebunId], now: () => _now));
+    }
     _drafts = [d, for (final x in _drafts) if (x.id != d.id) x];
     await _ms.write(_drafts);
   }
@@ -430,7 +435,7 @@ class _MonevFormState extends State<MonevForm> {
   void _set(VoidCallback f) => setState(() { f(); if (d.state == 'REJECTED') d.state = 'DRAFT'; });
 
   Future<void> _saveOnly() async {
-    setState(() => _busy = true);
+    setState(() { _busy = true; _msg = 'Menyimpan & mengecek lokasi…'; });
     await widget.onSave(d);
     if (mounted) setState(() { _busy = false; _msg = 'Draft tersimpan di HP'; });
   }
@@ -513,6 +518,7 @@ class _MonevFormState extends State<MonevForm> {
         if (_serverErr.isNotEmpty) _note('Ditolak server: $_serverErr', bad: true, key: const Key('monevServerErr')),
         if (k == null) _note('Kebun ini tidak ada lagi di data HP. Draft tetap bisa dikirim; server memeriksa ulang.'),
         if (_msg.isNotEmpty) _note(_msg, key: const Key('monevFormMsg')),
+        if (d.geo != null) _note(geoLabel(d.geo).text, ok: geoLabel(d.geo).ok, key: const Key('monevGeo')),
         FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${d.stream} · ${k?.label ?? d.kebunLabel}', style: const TextStyle(fontSize: 12.5, color: KC.text2)),
           const SizedBox(height: 10),

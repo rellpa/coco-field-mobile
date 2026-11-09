@@ -1,5 +1,9 @@
 // Peta offline otomatis saat sinkron (owner 2026-11-04): setelah data kerja
 // diunduh, app menawarkan unduh peta satelit (Esri) di sekitar titik petani.
+// Revisi 2026-11-09 (owner: harus jelas saat zoom in untuk menandai kebun):
+// - semua titik petani: zoom 13–17 (radius 150 m), seperti sebelumnya;
+// - petani kampung user: + zoom 18 (detail tertinggi Esri);
+// - boundary semua kebun (+100 m): zoom 13–18.
 // Pengguna melihat ukurannya dulu dan memilih Unduh / Nanti. Sinkron
 // berikutnya hanya menawarkan potongan yang belum ada (petani baru / sisa unduhan
 // yang terhenti).
@@ -8,12 +12,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'kebun_geo.dart' show KebunGeo;
 import 'main.dart' show DraftStore;
 import 'tile_cache.dart';
 
 /// Radius peta di sekitar tiap titik petani & rentang zoom yang disimpan.
 const prefetchRadiusM = 150.0;
 const prefetchMinZoom = 13;
+/// Zoom tertinggi untuk semua petani (di luar kampung user).
+const prefetchPetaniZoom = 17;
+/// Margin di sekeliling boundary kebun.
+const prefetchKebunMarginM = 100.0;
 
 /// Rata-rata ukuran satu potongan Esri di area kerja (diukur 2026-11-04: ±12 KB).
 const avgTileKb = 12.0;
@@ -23,23 +32,47 @@ String fmtTileSize(int tiles) {
   return mb < 1 ? '< 1 MB' : '±${mb.round()} MB';
 }
 
-/// Potongan peta (zoom [prefetchMinZoom]–17) di sekitar setiap titik, tanpa duplikat.
-List<TileXYZ> tilesAroundPoints(Iterable<(double, double)> latLng, {double radiusM = prefetchRadiusM}) {
+/// Potongan peta (zoom [fromZoom]–[toZoom]) di sekitar setiap titik, tanpa duplikat.
+List<TileXYZ> tilesAroundPoints(Iterable<(double, double)> latLng, {double radiusM = prefetchRadiusM,
+    int fromZoom = prefetchMinZoom, int toZoom = prefetchPetaniZoom}) {
   final seen = <String>{};
   final out = <TileXYZ>[];
   for (final (lat, lng) in latLng) {
     final dLat = radiusM / 111320, dLng = radiusM / (111320 * math.cos(lat * math.pi / 180));
-    for (final t in tilesForArea(
-      south: lat - dLat,
-      west: lng - dLng,
-      north: lat + dLat,
-      east: lng + dLng,
-      fromZoom: prefetchMinZoom,
-    )) {
+    for (final t in tilesForArea(south: lat - dLat, west: lng - dLng, north: lat + dLat, east: lng + dLng,
+        fromZoom: fromZoom, toZoom: toZoom)) {
       if (seen.add(tileId(t))) out.add(t);
     }
   }
   return out;
+}
+
+/// Potongan peta kotak boundary kebun + [marginM], zoom 13–18.
+List<TileXYZ> tilesAroundKebun(Iterable<KebunGeo> kebun, {double marginM = prefetchKebunMarginM}) {
+  final out = <TileXYZ>[];
+  for (final k in kebun) {
+    final b = k.bounds;
+    if (b == null) continue;
+    final (s, w, n, e) = b;
+    final dLat = marginM / 111320, dLng = marginM / (111320 * math.cos((s + n) / 2 * math.pi / 180));
+    out.addAll(tilesForArea(south: s - dLat, west: w - dLng, north: n + dLat, east: e + dLng,
+        fromZoom: prefetchMinZoom, toZoom: esriMaxZoom));
+  }
+  return out;
+}
+
+/// Rencana unduh lengkap (tanpa duplikat). [kampungId] = kampung user (zoom 18 untuk petaninya).
+List<TileXYZ> offlinePlan(List<Map<String, dynamic>> petani, {List<KebunGeo> kebun = const [], String kampungId = ''}) {
+  final seen = <String>{};
+  final local = [for (final p in petani) if (kampungId.isNotEmpty && p['kampung_id'] == kampungId) p];
+  return [
+    for (final t in [
+      ...tilesAroundPoints(petaniPoints(petani)),
+      ...tilesAroundPoints(petaniPoints(local), fromZoom: esriMaxZoom, toZoom: esriMaxZoom),
+      ...tilesAroundKebun(kebun),
+    ])
+      if (seen.add(tileId(t))) t,
+  ];
 }
 
 String tileId(TileXYZ t) => '${t.z}/${t.x}/${t.y}';
@@ -87,10 +120,11 @@ class OfflineMapController extends ChangeNotifier {
   Future<void> _persist() => store.write(_key, jsonEncode(_saved.toList()));
 
   /// Potongan yang dibutuhkan data sekarang tapi belum tersimpan.
-  Future<List<TileXYZ>> missingFor(List<Map<String, dynamic>> petani) async {
+  Future<List<TileXYZ>> missingFor(List<Map<String, dynamic>> petani,
+      {List<KebunGeo> kebun = const [], String kampungId = ''}) async {
     await load();
     return [
-      for (final t in tilesAroundPoints(petaniPoints(petani)))
+      for (final t in offlinePlan(petani, kebun: kebun, kampungId: kampungId))
         if (!_saved.contains(tileId(t))) t,
     ];
   }

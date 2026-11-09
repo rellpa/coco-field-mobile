@@ -11,6 +11,8 @@ import 'package:coco/gap_page.dart';
 import 'package:coco/home_page.dart';
 import 'package:coco/main.dart';
 
+import '_geo_fake.dart';
+
 class MemStore implements DraftStore {
   final v = <String, String>{};
   @override Future<String?> read(String o) async => v[o];
@@ -49,6 +51,7 @@ class GapPicker implements EvidencePicker {
 GapParam p(String id, String asp) => GapParam(id, id, id, asp, const []);
 
 void main() {
+  useNoGps();
   group('paket fixture (export staging)', () {
     test('jumlah parameter per scope sesuai doc 101', () {
       expect(pkg.paramsFor('DEV'), hasLength(48));

@@ -8,6 +8,7 @@ import 'form_kit.dart';
 import 'gap.dart';
 import 'gap_page.dart';
 import 'install_prompt.dart';
+import 'kebun_map_page.dart';
 import 'monev.dart' show monevKebunFrom;
 import 'monev_page.dart';
 import 'offline_map.dart';
@@ -581,6 +582,19 @@ class _HomePageState extends State<HomePage> {
     ]),
   );
 
+  /// Peta kebun (boundary + cluster, offline dari sinkron terakhir).
+  Widget _mapAction() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+    child: Row(children: [
+      _actBtn(const Key('menuPetaKebun'), Icons.map_outlined, 'Peta kebun', 'Batas kebun & lokasi saya', true, () {
+        final u = widget.user;
+        if (u == null) return;
+        Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => KebunMapPage(store: widget.store, userId: u.id, kampungId: u.kampungId)));
+      }, gap: true),
+    ]),
+  );
+
   Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task}) async {
     final u = widget.user;
     if (u == null) return;
@@ -980,6 +994,7 @@ class _HomePageState extends State<HomePage> {
       if (widget.offlineMap != null) _mapStatus(widget.offlineMap!),
       _actions(),
       if (widget.user != null) _dopAction(),
+      if (widget.user != null) _mapAction(),
       if (_inst.kind != InstallKind.none && !_instHidden) _installCard(),
     ];
     if (_loading) {

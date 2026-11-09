@@ -258,12 +258,12 @@ class _DevSectionsState extends State<DevSections> {
     final u = d.lt;
     final poly = [for (final p in rings ?? const <List<List<List<double>>>>[]) if (p.isNotEmpty) [for (final c in p[0]) LatLng(c[1], c[0])]];
     final all = [for (final p in poly) ...p, for (final c in u.pts) LatLng(c[1], c[0])];
-    final fit = all.length >= 2 ? CameraFit.coordinates(coordinates: all, padding: const EdgeInsets.all(24), maxZoom: 19) : null;
+    final fit = all.length >= 2 ? CameraFit.coordinates(coordinates: all, padding: const EdgeInsets.all(24), maxZoom: mapMaxZoom) : null;
     return FlutterMap(
       key: const Key('monevLtMapView'),
       options: MapOptions(
         initialCenter: all.isNotEmpty ? all.first : const LatLng(2.15, 117.5),
-        initialZoom: all.isNotEmpty ? 17 : 9, initialCameraFit: fit, maxZoom: 19,
+        initialZoom: all.isNotEmpty ? 17 : 9, initialCameraFit: fit, maxZoom: mapMaxZoom,
         onTap: ro ? null : (_, p) {
           double r6(double x) => (x * 1e6).round() / 1e6;
           _set(() => u.pts = [...u.pts, [r6(p.longitude), r6(p.latitude)]]);
@@ -271,9 +271,7 @@ class _DevSectionsState extends State<DevSections> {
       ),
       children: [
         if (widget.showTiles)
-          TileLayer(urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-              userAgentPackageName: 'id.co.beraucoal.cocoa_field_mobile', maxNativeZoom: esriMaxZoom,
-              tileProvider: NetworkTileProvider(cachingProvider: mapCache)),
+          esriTileLayer(),
         if (poly.isNotEmpty)
           PolygonLayer(polygons: [for (final p in poly) Polygon(points: p, color: const Color(0x3317BA5E), borderColor: const Color(0xff17BA5E), borderStrokeWidth: 2)]),
         MarkerLayer(markers: [

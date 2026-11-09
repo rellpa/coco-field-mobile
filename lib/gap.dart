@@ -214,7 +214,7 @@ GapPreview gapCalc(GapFormula c, String scope, List<GapParam> params, Map<String
 class GapDraft {
   GapDraft({String? id, required this.kebunId, required this.kebunLabel, required this.scope,
       required this.packageVersion, required this.configId, this.date = '', this.notes = '',
-      Map<String, String>? answers, String? createdAt, this.evidence = const []})
+      Map<String, String>? answers, String? createdAt, this.evidence = const [], this.geo})
       : id = id ?? newClientSubmissionId(),
         answers = answers ?? {},
         createdAt = createdAt ?? DateTime.now().toIso8601String();
@@ -230,12 +230,15 @@ class GapDraft {
   final String createdAt;
   /// Evidence GAP (foto kebun/PDF), opsional, maks [gapEvMax] (B9: 5 × 5 MB).
   List<EvidenceFile> evidence;
+  /// Cek lokasi terbaik saat simpan (kebun_geo.dart), dikirim sebagai `geo_check`.
+  Map<String, dynamic>? geo;
 
   Map<String, dynamic> toJson() => {
     'id': id, 'type': 'GAP', 'kebunId': kebunId, 'kebunLabel': kebunLabel, 'scope': scope,
     'packageVersion': packageVersion, 'configId': configId, 'date': date, 'notes': notes,
     'answers': answers, 'createdAt': createdAt,
     'evidence': [for (final e in evidence) e.toJson()],
+    'geo': geo,
   };
 
   static GapDraft? fromJson(Object? j) {
@@ -253,6 +256,7 @@ class GapDraft {
       evidence: j['evidence'] is List
           ? [for (final e in j['evidence'] as List) ?EvidenceFile.fromJson(e)].take(gapEvMax).toList()
           : const [],
+      geo: j['geo'] is Map ? Map<String, dynamic>.from(j['geo'] as Map) : null,
     );
   }
 

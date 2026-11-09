@@ -13,10 +13,12 @@ import 'tile_cache.dart';
 
 /// One GPS reading. Accuracy in metres (radius, 68%).
 class GpsFix {
-  const GpsFix(this.lat, this.lng, this.accuracyM);
+  const GpsFix(this.lat, this.lng, this.accuracyM, {this.mocked = false});
   final double lat;
   final double lng;
   final double accuracyM;
+  /// Android: lokasi dari aplikasi fake GPS / mock provider.
+  final bool mocked;
 }
 
 /// Abstraction so widget tests never touch the platform plugin.
@@ -33,7 +35,8 @@ class LocationUnavailable implements Exception {
 }
 
 class GeolocatorSource implements LocationSource {
-  const GeolocatorSource();
+  const GeolocatorSource({this.timeLimit = const Duration(seconds: 30)});
+  final Duration timeLimit;
   @override
   Future<GpsFix> current() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
@@ -54,15 +57,15 @@ class GeolocatorSource implements LocationSource {
         locationSettings: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
             ? AndroidSettings(
                 accuracy: LocationAccuracy.best,
-                timeLimit: const Duration(seconds: 30),
+                timeLimit: timeLimit,
                 maxUpdateAge: Duration.zero,
               )
-            : const LocationSettings(
+            : LocationSettings(
                 accuracy: LocationAccuracy.best,
-                timeLimit: Duration(seconds: 30),
+                timeLimit: timeLimit,
               ),
       );
-      return GpsFix(p.latitude, p.longitude, p.accuracy);
+      return GpsFix(p.latitude, p.longitude, p.accuracy, mocked: p.isMocked);
     } catch (_) {
       throw const LocationUnavailable('Lokasi belum didapat · coba lagi di tempat terbuka');
     }
@@ -98,9 +101,6 @@ List<LatLng> polygonInputToPoints(String input) {
 /// Default view: Berau (same area as B3b Nominatim viewbox).
 const _berau = LatLng(2.15, 117.5);
 
-const _osmUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const _esriUrl =
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
 /// Editor polygon tanpa kerangka: peta + panel status/tombol. Dipakai
 /// langsung di langkah "Batas kebun" dan di halaman layar penuh.
@@ -131,7 +131,6 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
   late List<LatLng> _points = polygonInputToPoints(widget.input);
   /// Accuracy per point when it came from GPS (null = tapped on map).
   late List<double?> _accuracy = List.filled(_points.length, null, growable: true);
-  bool _satellite = true;
   bool _locating = false;
   String _message = '';
 
@@ -246,7 +245,6 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
       ],
     ));
     if (ok != true || !mounted) return;
-    if (!_satellite) setState(() => _satellite = true);
     final progress = ValueNotifier<(int, int)>((0, 0));
     var cancel = false;
     showDialog<void>(context: context, barrierDismissible: false, builder: (c) => AlertDialog(
@@ -293,17 +291,12 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
             options: MapOptions(
               initialCenter: center,
               initialZoom: _points.isNotEmpty ? 17 : 9,
-              maxZoom: 19,
+              maxZoom: mapMaxZoom,
               onTap: (_, p) => _add(p),
             ),
             children: [
               if (widget.showTiles)
-                TileLayer(
-                  urlTemplate: _satellite ? _esriUrl : _osmUrl,
-                  userAgentPackageName: 'id.co.beraucoal.cocoa_field_mobile',
-                  maxNativeZoom: _satellite ? esriMaxZoom : 19,
-                  tileProvider: NetworkTileProvider(cachingProvider: mapCache),
-                ),
+                esriTileLayer(),
               if (_points.length >= 3)
                 PolygonLayer(polygons: [
                   Polygon(
@@ -337,19 +330,14 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
               ]),
               if (widget.showTiles)
                 SimpleAttributionWidget(
-                  source: Text(_satellite ? 'Esri World Imagery' : 'OpenStreetMap contributors'),
+                  source: const Text('Esri World Imagery'),
                 ),
             ],
           )),
           Positioned(right: 10, top: 10, child: Column(children: [
-            _mapButton('toggleBasemap', _satellite ? 'Peta jalan' : 'Satelit',
-                _satellite ? Icons.map_outlined : Icons.satellite_alt_outlined,
-                () => setState(() => _satellite = !_satellite)),
-            if (widget.showTiles) ...[
-              const SizedBox(height: 8),
+            if (widget.showTiles)
               _mapButton('saveMapArea', 'Simpan peta area ini (offline)', Icons.download_for_offline_outlined,
                   _saveArea),
-            ],
           ])),
         ]),
       ),

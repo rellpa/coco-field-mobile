@@ -292,6 +292,7 @@ Map<String, dynamic> gapPayload(GapDraft d, GapPackage pkg, Map<String, Map<Stri
     'kebun_id': d.kebunId, 'kebun_label': d.kebunLabel, 'scope_code': d.scope,
     'formula_version': d.packageVersion, 'config_id': d.configId,
     'assessment_date': d.date, 'notes': d.notes,
+    'geo_check': ?d.geo,
     'answers': [for (final e in d.answers.entries) {'parameter_id': e.key, 'rubric_id': e.value}],
     'preview': {'answered': pv.answered, 'expected': pv.expected, 'final_score_hp': pv.finalScore},
     'evidence': [for (final f in d.evidence) _evJson(f, uploaded[f.id])],

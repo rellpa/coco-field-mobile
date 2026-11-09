@@ -9,6 +9,8 @@ import 'package:coco/main.dart';
 
 import 'form_driver.dart';
 
+import '_geo_fake.dart';
+
 class MemoryDraftStore implements DraftStore {
   final values = <String, String>{};
   @override Future<String?> read(String owner) async => values[owner];
@@ -53,6 +55,7 @@ List<Map<String, dynamic>> savedDrafts(MemoryDraftStore s) =>
         .cast<Map<String, dynamic>>();
 
 void main() {
+  useNoGps();
   group('sniffMime', () {
     test('mengenali tipe dari isi file', () {
       expect(sniffMime(jpg()), 'image/jpeg');

@@ -10,6 +10,8 @@ import 'package:coco/session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '_geo_fake.dart';
+
 class _Store implements DraftStore {
   final v = <String, String>{};
   @override
@@ -110,6 +112,7 @@ Future<void> _fillSend(WidgetTester tester, String text) async {
 }
 
 void main() {
+  useNoGps();
   testWidgets('Lainnya: wajib evidence, lalu terkirim + task jadi Selesai', (tester) async {
     final (srv, st, _) = await _pump(tester, [_t('D1', '2026-11-05', 'LAINNYA'), _t('D2', '2026-11-06', 'LAINNYA')]);
     expect(find.text('KB-001 · Budi'), findsWidgets);
@@ -132,7 +135,9 @@ void main() {
     expect(p['task_id'], 'id-D1');
     expect(p['lampiran'], [901]);
     expect(c['payload_hash'], payloadHash(p.cast<String, dynamic>()));
-    expect(find.text('D1 ditandai selesai'), findsOneWidget);
+    expect(find.textContaining('D1 ditandai selesai'), findsOneWidget);
+    // cek lokasi ikut payload (tanpa GPS → ditandai, tetap terkirim)
+    expect((p['geo_check'] as Map)['status'], 'NO_GPS');
     await tester.tap(find.byKey(const Key('dopFlt_all')));
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byKey(const Key('dopTask_D1')), matching: find.text('Selesai')), findsOneWidget);

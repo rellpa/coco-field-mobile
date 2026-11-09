@@ -189,7 +189,7 @@ class MonevDraft {
   MonevDraft({required this.id, required this.kebunId, required this.kebunLabel, required this.stream,
       required this.date, this.sections = const {}, this.catatan = '', this.gapVersion = 0, this.gapScope = 'FULL',
       Map<String, String>? gapAns, this.gapNote = '', List<MonevReq>? req, List<MonevYield>? yld,
-      this.evidence = const [], this.at = '', this.state = 'DRAFT', this.error = '', DmpDraft? dmp, List<UtilVal>? util,
+      this.evidence = const [], this.at = '', this.state = 'DRAFT', this.error = '', DmpDraft? dmp, List<UtilVal>? util, this.geo,
       LpDraft? lp, LtDraft? lt, VtDraft? vt})
       : gapAns = gapAns ?? {}, req = req ?? [], yld = yld ?? [], dmp = dmp ?? DmpDraft(), util = util ?? [],
         lp = lp ?? LpDraft(date: date), lt = lt ?? LtDraft(date: date), vt = vt ?? VtDraft(date: date);
@@ -220,6 +220,8 @@ class MonevDraft {
   /// DRAFT | QUEUED | SENT | REJECTED.
   String state;
   String error;
+  /// Cek lokasi terbaik saat simpan (kebun_geo.dart), dikirim sebagai `geo_check`.
+  Map<String, dynamic>? geo;
 
   static MonevDraft create(MonevKebun k, {required String today, int gapVersion = 0, String? id}) => MonevDraft(
       id: id ?? newClientSubmissionId(), kebunId: k.id, kebunLabel: k.label, stream: k.stream, date: today,
@@ -231,7 +233,7 @@ class MonevDraft {
     'gapAns': gapAns, 'gapNote': gapNote, 'req': [for (final r in req) r.toJson()], 'yld': [for (final y in yld) y.toJson()],
     'evidence': [for (final e in evidence) e.toJson()], 'at': at, 'state': state, 'error': error,
     'dmp': dmp.toJson(), 'util': [for (final u in util) u.toJson()],
-    'lp': lp.toJson(), 'lt': lt.toJson(), 'vt': vt.toJson(),
+    'lp': lp.toJson(), 'lt': lt.toJson(), 'vt': vt.toJson(), 'geo': geo,
   };
 
   static MonevDraft? fromJson(Object? j) {
@@ -248,6 +250,7 @@ class MonevDraft {
       dmp: DmpDraft.fromJson(j['dmp']), util: [for (final u in (j['util'] as List? ?? const [])) if (u is Map) UtilVal.fromJson(u)],
       lp: j['lp'] is Map ? LpDraft.fromJson(j['lp']) : null, lt: j['lt'] is Map ? LtDraft.fromJson(j['lt']) : null,
       vt: j['vt'] is Map ? VtDraft.fromJson(j['vt']) : null,
+      geo: j['geo'] is Map ? Map<String, dynamic>.from(j['geo'] as Map) : null,
     );
   }
 
@@ -262,6 +265,7 @@ class MonevDraft {
       'client_submission_id': id,
       'kebun_id': kebunId,
       'tanggal_monev': date,
+      'geo_check': ?geo,
       'sections': on,
       'catatan': catatan.trim(),
       if (on.contains('gap')) 'gap': {'version_no': gapVersion, 'scope': gapScope, 'answers': gapAns, 'note': gapNote.trim()},

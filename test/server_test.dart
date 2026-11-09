@@ -14,6 +14,8 @@ import 'package:coco/offline_map.dart';
 import 'package:coco/server.dart';
 import 'package:coco/session.dart';
 
+import '_geo_fake.dart';
+
 class MemStore implements DraftStore {
   final v = <String, String>{};
   @override
@@ -232,6 +234,7 @@ const uEvP = '44444444-4444-4444-8444-444444444444';
 const uDraft = '55555555-5555-4555-8555-555555555555';
 
 void main() {
+  useNoGps();
   group('NocoApi + bootstrap', () {
     test('login: password salah ditolak, token tidak disimpan', () async {
       final s = FakeNoco();

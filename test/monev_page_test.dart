@@ -226,6 +226,11 @@ void main() {
     final c = srv.created.single;
     expect(c['kind'], 'MONEV');
     final p = (c['payload_original'] as Map).cast<String, dynamic>();
+    // cek lokasi ikut terkirim (peta kebun belum disinkron di tes → NO_BOUNDARY, GPS tetap tercatat)
+    final g = p['geo_check'] as Map;
+    expect(g['status'], 'NO_BOUNDARY');
+    expect(g['lat'], 2.1559);
+    expect(g['acc_m'], 4);
     expect(p['kebun_id'], 'kb-p');
     expect(p['tanggal_monev'], '2026-11-05');
     expect(p['sections'], ['gap', 'req']);

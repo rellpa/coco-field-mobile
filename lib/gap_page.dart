@@ -6,7 +6,9 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'doc_slots.dart';
 import 'evidence.dart';
 import 'gap.dart';
+import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
+import 'polygon_editor.dart' show LocationSource;
 import 'server.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -41,7 +43,10 @@ class GapPage extends StatefulWidget {
   const GapPage({super.key, required this.owner, required this.store,
       this.packages = const AssetGapPackageSource(), this.kebun = fixtureGapKebun, this.today,
       this.picker = const PlatformEvidencePicker(),
-      this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_gap'), this.submit, this.user, this.openId});
+      this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_gap'), this.submit, this.user, this.openId,
+      this.location});
+  /// GPS untuk cek lokasi vs batas kebun saat simpan (hanya akun login).
+  final LocationSource? location;
   /// Dari beranda: langsung buka draft GAP dengan id ini.
   final String? openId;
   final SubmitService? submit;
@@ -106,7 +111,7 @@ class _GapPageState extends State<GapPage> {
     return GapDraft(id: a.id, kebunId: a.kebunId, kebunLabel: a.kebunLabel, scope: a.scope,
         packageVersion: a.packageVersion, configId: a.configId, date: _date.text.trim(),
         notes: _notes.text.trim(), answers: Map.of(a.answers), createdAt: a.createdAt,
-        evidence: List.of(a.evidence));
+        evidence: List.of(a.evidence), geo: a.geo);
   }
 
   void _open(GapDraft d) {
@@ -199,6 +204,13 @@ class _GapPageState extends State<GapPage> {
       setState(() => _message = 'GAP ini sudah diajukan, tidak bisa diubah');
       return;
     }
+    final u = widget.user;
+    if (u != null && _active != null) {
+      setState(() => _message = 'Menyimpan & mengecek lokasi…');
+      final g = await captureGeo(widget.location, widget.store, u.id, [_active!.kebunId]);
+      if (!mounted) return;
+      _active!.geo = mergeGeo(_active!.geo, g);
+    }
     final d = _snapshot();
     final next = [for (final x in _drafts) if (x.id != d.id) x, d];
     try {
@@ -212,7 +224,7 @@ class _GapPageState extends State<GapPage> {
       // _active harus salinan: kalau objek yang sama dengan isi _drafts,
       // mengubah jawaban setelah simpan ikut mengubah daftar tersimpan.
       _drafts = next; _active = GapDraft.fromJson(d.toJson()); _savedJson = jsonEncode(d.toJson());
-      _message = 'Draft GAP tersimpan di perangkat';
+      _message = 'Draft GAP tersimpan di perangkat${d.geo == null ? '' : '\n${geoLabel(d.geo).text}'}';
     });
     widget.evidenceStore.prune(d.id, {for (final e in d.evidence) e.id}).catchError((_) {});
   }
