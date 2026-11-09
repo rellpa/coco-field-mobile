@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Server lokal untuk uji PWA: layani build/web + teruskan /api/* ke NocoBase.
+
+  python3 tool/serve_web.py [port] [upstream]
+  default: 8770, https://noco-scm-stg.beraucoal.co.id
+
+Kenapa proxy: NocoBase menolak sign-in dari origin lain ("Invalid sign-in origin"),
+dan browser selalu mengirim header Origin. Proxy mengganti Origin/Referer dengan
+origin NocoBase sendiri. Di VPS nanti padanannya nginx:
+  location /api/ { proxy_pass https://<nocobase>/api/; proxy_set_header Origin https://<nocobase>; ... }
+Hanya untuk uji lokal (http://localhost dianggap aman oleh browser untuk SW/GPS).
+"""
+import http.server, os, sys, urllib.request, urllib.error
+
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
+UP = (sys.argv[2] if len(sys.argv) > 2 else 'https://noco-scm-stg.beraucoal.co.id').rstrip('/')
+ROOT = os.path.join(os.path.dirname(__file__), '..', 'build', 'web')
+HOP = {'host', 'origin', 'referer', 'connection', 'accept-encoding', 'content-length', 'transfer-encoding'}
+
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
+
+    def _proxy(self):
+        body = self.rfile.read(int(self.headers.get('Content-Length') or 0)) or None
+        req = urllib.request.Request(UP + self.path, data=body, method=self.command)
+        for k, v in self.headers.items():
+            if k.lower() not in HOP: req.add_header(k, v)
+        req.add_header('Origin', UP); req.add_header('Referer', UP + '/')
+        try:
+            r = urllib.request.urlopen(req, timeout=60); code, hdrs, data = r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            code, hdrs, data = e.code, e.headers, e.read()
+        except Exception as e:
+            self.send_error(502, str(e)); return
+        self.send_response(code)
+        for k, v in hdrs.items():
+            if k.lower() not in HOP and not k.lower().startswith('access-control'): self.send_header(k, v)
+        self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path.startswith('/api/'): return self._proxy()
+        return super().do_GET()
+    def do_POST(self):
+        if self.path.startswith('/api/'): return self._proxy()
+        self.send_error(405)
+    do_PUT = do_PATCH = do_DELETE = do_POST
+
+    def end_headers(self):
+        if not self.path.startswith('/api/'):
+            # sw.js & index.html selalu dicek ulang supaya versi baru terdeteksi.
+            if self.path.split('?')[0] in ('/', '/index.html', '/sw.js', '/flutter_bootstrap.js'):
+                self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
+
+print(f'PWA: http://localhost:{PORT}/  ·  /api → {UP}')
+http.server.ThreadingHTTPServer(('0.0.0.0', PORT), H).serve_forever()

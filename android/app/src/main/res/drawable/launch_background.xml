@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash COCO: hijau penuh + pod putih dari ikon (logo lama, tidak digambar ulang). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/coco_green" />
+    <item>
+        <bitmap android:gravity="center" android:src="@drawable/splash_pod" />
+    </item>
+</layer-list>

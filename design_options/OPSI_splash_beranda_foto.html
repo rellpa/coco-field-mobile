@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<title>COCO — opsi splash, beranda, foto & dokumen</title>
+<style>
+:root{--g:#0F7B3E;--gd:#0B5A2D;--gl:#EAF6EE;--t:#13171C;--t2:#505D6E;--bg:#F4F6F9;--bd:#DCE1E8;--w:#B28600;--wl:#FFF6DB;--e:#C4302B;--el:#FDECEB;--b:#3B5B85;--bl:#E8EFF8}
+*{box-sizing:border-box}
+body{margin:0;padding:18px 0 40px;font:14px/1.4 -apple-system,Roboto,"Segoe UI",sans-serif;color:var(--foreground,#13171C)}
+h2{font-size:17px;margin:26px 0 4px}
+.lead{margin:0 0 12px;color:var(--muted-foreground,#505D6E);font-size:13px;max-width:900px}
+.row{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.opt{width:250px}
+.opt h3{margin:0 0 4px;font-size:14px}
+.opt p{margin:6px 0 0;font-size:12px;color:var(--muted-foreground,#505D6E)}
+.ph{width:250px;height:520px;border-radius:26px;border:6px solid #1d232b;overflow:hidden;position:relative;background:var(--bg);color:var(--t);font-size:11px}
+.sb{height:18px;background:var(--g)}
+.ab{background:var(--g);color:#fff;padding:6px 12px 10px}
+.ab b{font-size:15px;display:block}.ab small{opacity:.8;font-size:10px}
+.nav{position:absolute;bottom:0;left:0;right:0;height:44px;background:#fff;border-top:1px solid var(--bd);display:flex;justify-content:space-around;align-items:center;font-size:10px;color:var(--t2)}
+.nav .on{color:var(--g);font-weight:700}
+.pad{padding:10px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:12px}
+.ic{width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ic svg{width:16px;height:16px}
+.icg{background:var(--gl);color:var(--g)}.icb{background:var(--bl);color:var(--b)}
+.lbl{font-size:9px;letter-spacing:.06em;color:var(--t2);font-weight:700;margin:10px 2px 5px}
+.li{display:flex;gap:8px;padding:8px;border-bottom:1px solid var(--bd);align-items:center}
+.li:last-child{border:0}
+.li .tt{font-weight:700;font-size:10.5px}.li .st{color:var(--t2);font-size:9.5px}
+.tag{display:inline-block;border-radius:6px;padding:1px 6px;font-size:9px;font-weight:700}
+.td{background:#EEF1F5;color:var(--t2)}.tf{background:var(--el);color:var(--e)}.tok{background:var(--gl);color:var(--g)}.tw{background:var(--wl);color:var(--w)}
+.srch{background:#fff;border:1px solid var(--bd);border-radius:20px;padding:6px 10px;color:var(--t2);font-size:10px}
+.chips{display:flex;gap:5px;margin-top:7px;overflow:hidden}
+.chip{border:1px solid var(--bd);border-radius:14px;padding:3px 8px;font-size:9.5px;white-space:nowrap;background:#fff}
+.chip.on{background:var(--g);border-color:var(--g);color:#fff}
+.bar{height:4px;border-radius:2px;background:#E3E8EE;width:40px;display:inline-block;vertical-align:middle;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--g)}
+.fab{position:absolute;right:12px;bottom:56px;background:var(--g);color:#fff;border-radius:16px;padding:9px 12px;font-weight:700;font-size:11px;box-shadow:0 4px 10px rgba(0,0,0,.2)}
+/* splash */
+.spl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff}
+.spl .ttl{font-size:26px;font-weight:800;letter-spacing:.14em;margin-top:14px}
+.spl .sub{font-size:11px;opacity:.75;margin-top:4px}
+.spl .ld{position:absolute;bottom:58px;width:90px;height:3px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden}
+.spl .ld i{display:block;width:35%;height:100%;background:#fff;border-radius:2px;animation:ld 1.2s ease-in-out infinite}
+@keyframes ld{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+.spl .ft{position:absolute;bottom:22px;font-size:9.5px;opacity:.6}
+/* foto */
+.sec{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:8px}
+.sec h4{margin:0 0 2px;font-size:11.5px}.sec .h{color:var(--t2);font-size:9.5px;margin-bottom:7px}
+.slot{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--bd)}
+.slot:first-of-type{border-top:0}
+.slot .nm{flex:1}.slot .nm b{font-size:10.5px;display:block}.slot .nm span{font-size:9.5px;color:var(--t2)}
+.btn{border:1px solid var(--bd);border-radius:8px;padding:3px 7px;font-size:9.5px;color:var(--g);font-weight:700;background:#fff}
+.thumb{width:34px;height:34px;border-radius:7px;background:linear-gradient(135deg,#7FB48E,#3E7A50);flex:none}
+.pdf{width:34px;height:34px;border-radius:7px;background:var(--el);color:var(--e);font-weight:800;font-size:8.5px;display:flex;align-items:center;justify-content:center;flex:none}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.gt{aspect-ratio:1;border-radius:9px;position:relative}
+.gt.add{border:1.5px dashed #B9C3CF;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--g);font-weight:700;font-size:9.5px;background:#fff}
+.gt .x{position:absolute;top:3px;right:3px;width:14px;height:14px;border-radius:7px;background:rgba(0,0,0,.55);color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center}
+.prog{display:flex;align-items:center;gap:6px;font-size:9.5px;color:var(--t2);margin-bottom:8px}
+.prog .bar{flex:1;width:auto}
+.steps{display:flex;gap:3px;padding:8px 10px 0}
+.steps i{flex:1;height:3px;border-radius:2px;background:#D6DCE3}.steps i.on{background:var(--g)}
+.cta{position:absolute;left:10px;right:10px;bottom:10px;background:var(--g);color:#fff;text-align:center;border-radius:10px;padding:9px;font-weight:700}
+.ok{color:var(--g);font-weight:700;font-size:9.5px}
+</style></head>
+<body>
+
+<h2>1 · Splash / layar loading</h2>
+<p class="lead">Full screen hijau, logo pod putih (dari ikon) tanpa kotak. Sama di Android (sebelum app siap) dan web/PWA (saat memuat). Pilih salah satu.</p>
+<div class="row">
+  <div class="opt"><h3>S1 · Polos</h3>
+    <div class="ph"><div class="spl" style="background:#0F7B3E">
+      <svg width="74" height="74" viewBox="0 0 100 100"><g transform="rotate(-38 50 50)"><path d="M50 8 C72 22 74 70 50 94 C26 70 28 22 50 8Z" fill="#fff"/><path d="M50 18 C56 40 56 66 50 86 M41 26 C45 44 45 66 42 80 M59 26 C55 44 55 66 58 80" stroke="#0F7B3E" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M50 8 C48 3 44 1 40 2" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></g></svg>
+      <div class="ttl">COCO</div><div class="ld"><i></i></div></div></div>
+    <p>Warna hijau rata seperti background ikon. Paling bersih.</p></div>
+  <div class="opt"><h3>S2 · Gradien + tagline (rekomendasi)</h3>
+    <div class="ph"><div class="spl" style="background:radial-gradient(120% 80% at 70% 15%,#2E9E5E 0%,#0F7B3E 45%,#0B5A2D 100%)">
+      <svg width="78" height="78" viewBox="0 0 100 100"><g transform="rotate(-38 50 50)"><path d="M50 8 C72 22 74 70 50 94 C26 70 28 22 50 8Z" fill="#fff"/><path d="M50 18 C56 40 56 66 50 86 M41 26 C45 44 45 66 42 80 M59 26 C55 44 55 66 58 80" stroke="#127F43" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M50 8 C48 3 44 1 40 2" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></g></svg>
+      <div class="ttl">COCO</div><div class="sub">Akuisisi &amp; GAP kakao</div><div class="ld"><i></i></div><div class="ft">Berau Coal · Program Kakao</div></div></div>
+    <p>Gradien seperti kilau di ikon, plus tagline & footer kecil. Android: gradien statis tanpa animasi bar.</p></div>
+  <div class="opt"><h3>S3 · Pola daun halus</h3>
+    <div class="ph"><div class="spl" style="background:#0F7B3E url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><path d=%22M30 6 C42 14 42 40 30 54 C18 40 18 14 30 6Z%22 fill=%22none%22 stroke=%22%23ffffff%22 stroke-opacity=%22.07%22 stroke-width=%222%22 transform=%22rotate(-38 30 30)%22/></svg>')">
+      <svg width="74" height="74" viewBox="0 0 100 100"><g transform="rotate(-38 50 50)"><path d="M50 8 C72 22 74 70 50 94 C26 70 28 22 50 8Z" fill="#fff"/><path d="M50 18 C56 40 56 66 50 86 M41 26 C45 44 45 66 42 80 M59 26 C55 44 55 66 58 80" stroke="#0F7B3E" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M50 8 C48 3 44 1 40 2" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></g></svg>
+      <div class="ttl">COCO</div><div class="ld"><i></i></div></div></div>
+    <p>Hijau rata + pola pod tipis transparan. Lebih "branded", sedikit ramai.</p></div>
+</div>
+
+<h2>2 · Beranda</h2>
+<p class="lead">Sekarang: 2 kartu menu → 4 kotak angka → search + chip → daftar. Semua opsi tetap memakai data & filter yang sama (tanpa fitur baru).</p>
+<div class="row">
+  <div class="opt"><h3>B0 · Sekarang</h3>
+    <div class="ph"><div class="sb"></div><div class="ab"><b>COCO</b><small>FF · plantff</small></div>
+      <div class="pad">
+        <div style="display:flex;gap:6px"><div class="card" style="flex:1;padding:7px"><span class="ic icg">⬠</span><div style="font-weight:700;margin-top:4px">Akuisisi kebun baru</div></div><div class="card" style="flex:1;padding:7px"><span class="ic icb">☑</span><div style="font-weight:700;margin-top:4px">GAP</div></div></div>
+        <div style="display:flex;gap:4px;margin-top:6px">
+          <div class="card" style="flex:1;padding:5px"><b style="color:var(--e);font-size:13px">4</b><div style="font-size:8.5px">Perlu tindakan</div></div><div class="card" style="flex:1;padding:5px"><b style="font-size:13px">1</b><div style="font-size:8.5px">Antrean</div></div><div class="card" style="flex:1;padding:5px"><b style="font-size:13px">1</b><div style="font-size:8.5px">Diproses</div></div><div class="card" style="flex:1;padding:5px"><b style="font-size:13px">2</b><div style="font-size:8.5px">Selesai</div></div></div>
+        <div class="srch" style="margin-top:7px">Cari petani, kebun, atau nomor</div>
+        <div class="chips"><span class="chip on">Semua</span><span class="chip">Perlu tindakan 4</span><span class="chip">Antrean</span></div>
+        <div class="lbl">HARI INI</div>
+        <div class="card"><div class="li"><span class="ic icg">⬠</span><div style="flex:1"><div class="tt">Akuisisi · Petani Contoh</div><div class="st">AKS-DRAFT0 · Kampung Satu</div><span class="tag td">Draft</span> <span class="bar"><i style="width:25%"></i></span></div></div></div>
+      </div><div class="nav"><span class="on">Beranda</span><span>Akun</span></div></div>
+    <p>Pembanding.</p></div>
+
+  <div class="opt"><h3>B1 · Header hijau menyatu (rekomendasi)</h3>
+    <div class="ph"><div class="sb"></div>
+      <div style="background:linear-gradient(160deg,#138A47,#0B5A2D);color:#fff;padding:8px 12px 34px">
+        <div style="display:flex;justify-content:space-between"><div><div style="opacity:.8;font-size:10px">Selamat pagi,</div><b style="font-size:15px">plantff</b></div><span style="opacity:.85">⟳</span></div>
+        <div style="font-size:9.5px;opacity:.75;margin-top:3px">Data diperbarui 07.40 · 9.300 petani</div>
+      </div>
+      <div style="margin:-26px 10px 0" class="card">
+        <div style="display:flex;padding:8px 4px">
+          <div style="flex:1;text-align:center;border-right:1px solid var(--bd)"><b style="color:var(--e);font-size:15px">4</b><div style="font-size:8.5px;color:var(--t2)">Perlu tindakan</div></div>
+          <div style="flex:1;text-align:center;border-right:1px solid var(--bd)"><b style="font-size:15px">1</b><div style="font-size:8.5px;color:var(--t2)">Antrean</div></div>
+          <div style="flex:1;text-align:center;border-right:1px solid var(--bd)"><b style="font-size:15px">1</b><div style="font-size:8.5px;color:var(--t2)">Diproses</div></div>
+          <div style="flex:1;text-align:center"><b style="font-size:15px">2</b><div style="font-size:8.5px;color:var(--t2)">Selesai</div></div></div></div>
+      <div class="pad">
+        <div style="display:flex;gap:6px"><div class="card" style="flex:1;padding:7px;display:flex;gap:6px;align-items:center"><span class="ic icg">⬠</span><b>Akuisisi</b></div><div class="card" style="flex:1;padding:7px;display:flex;gap:6px;align-items:center"><span class="ic icb">☑</span><b>GAP</b></div></div>
+        <div class="srch" style="margin-top:8px">Cari petani, kebun, atau nomor</div>
+        <div class="chips"><span class="chip on">Semua</span><span class="chip">Perlu tindakan 4</span><span class="chip">Antrean</span></div>
+        <div class="lbl">HARI INI</div>
+        <div class="card"><div class="li"><span class="ic icg">⬠</span><div style="flex:1"><div class="tt">Petani Contoh</div><div class="st">Akuisisi · Kampung Satu</div></div><span class="tag td">Draft</span></div></div>
+      </div><div class="nav"><span class="on">Beranda</span><span>Akun</span></div></div>
+    <p>Sapaan + info data di header hijau, 4 angka jadi satu kartu yang "mengambang". Menu jadi tombol ringkas. Lebih lega, tetap 1 layar.</p></div>
+
+  <div class="opt"><h3>B2 · Ringkas + tombol tambah</h3>
+    <div class="ph"><div class="sb"></div><div class="ab"><b>COCO</b><small>FF · plantff</small></div>
+      <div class="pad">
+        <div class="card" style="padding:8px;display:flex;align-items:center;gap:8px;border-color:#F3C9C6;background:var(--el)"><b style="color:var(--e);font-size:15px">4</b><div style="flex:1;font-size:10px"><b>Perlu tindakan</b><div style="color:var(--t2)">1 gagal kirim · 3 draft</div></div><span style="color:var(--e);font-weight:700">Lihat ›</span></div>
+        <div style="display:flex;gap:4px;margin-top:6px;font-size:9.5px;color:var(--t2)"><span class="chip">Antrean 1</span><span class="chip">Diproses 1</span><span class="chip">Selesai 2</span></div>
+        <div class="srch" style="margin-top:8px">Cari petani, kebun, atau nomor</div>
+        <div class="lbl">HARI INI</div>
+        <div class="card"><div class="li"><span class="ic icg">⬠</span><div style="flex:1"><div class="tt">Petani Contoh</div><div class="st">Akuisisi · 1/4 langkah</div></div><span class="tag td">Draft</span></div>
+        <div class="li"><span class="ic icb">☑</span><div style="flex:1"><div class="tt">KB-0198</div><div class="st">GAP · 12/20 parameter</div></div><span class="tag tf">Gagal</span></div></div>
+      </div><div class="fab">+ Baru</div><div class="nav"><span class="on">Beranda</span><span>Akun</span></div></div>
+    <p>Yang penting ditonjolkan (perlu tindakan). Menu akuisisi/GAP pindah ke tombol "+ Baru" (pilih jenis). Daftar dapat ruang paling besar.</p></div>
+
+  <div class="opt"><h3>B3 · Kartu menu besar berwarna</h3>
+    <div class="ph"><div class="sb"></div><div class="ab"><b>COCO</b><small>FF · plantff</small></div>
+      <div class="pad">
+        <div style="display:flex;gap:6px">
+          <div style="flex:1;border-radius:12px;padding:9px;background:linear-gradient(150deg,#16934F,#0B5A2D);color:#fff"><span class="ic" style="background:rgba(255,255,255,.18)">⬠</span><div style="font-weight:800;margin-top:10px">Akuisisi</div><div style="font-size:9px;opacity:.8">Kebun baru</div></div>
+          <div style="flex:1;border-radius:12px;padding:9px;background:linear-gradient(150deg,#4A6E9C,#2E4868);color:#fff"><span class="ic" style="background:rgba(255,255,255,.18)">☑</span><div style="font-weight:800;margin-top:10px">GAP</div><div style="font-size:9px;opacity:.8">Nilai kebun</div></div></div>
+        <div style="display:flex;gap:4px;margin-top:6px">
+          <div class="card" style="flex:1;padding:5px;border-left:3px solid var(--e)"><b style="font-size:13px">4</b><div style="font-size:8.5px">Perlu tindakan</div></div><div class="card" style="flex:1;padding:5px;border-left:3px solid var(--w)"><b style="font-size:13px">1</b><div style="font-size:8.5px">Antrean</div></div><div class="card" style="flex:1;padding:5px;border-left:3px solid var(--b)"><b style="font-size:13px">1</b><div style="font-size:8.5px">Diproses</div></div><div class="card" style="flex:1;padding:5px;border-left:3px solid var(--g)"><b style="font-size:13px">2</b><div style="font-size:8.5px">Selesai</div></div></div>
+        <div class="srch" style="margin-top:7px">Cari petani, kebun, atau nomor</div>
+        <div class="chips"><span class="chip on">Semua</span><span class="chip">Perlu tindakan 4</span><span class="chip">Antrean</span></div>
+        <div class="lbl">HARI INI</div>
+        <div class="card"><div class="li"><span class="ic icg">⬠</span><div style="flex:1"><div class="tt">Petani Contoh</div><div class="st">Akuisisi · Kampung Satu</div></div><span class="tag td">Draft</span></div></div>
+      </div><div class="nav"><span class="on">Beranda</span><span>Akun</span></div></div>
+    <p>Struktur sama dengan sekarang, cuma lebih hidup: menu jadi kartu warna, angka diberi strip warna status. Perubahan paling kecil.</p></div>
+</div>
+
+<h2>3 · Foto &amp; dokumen (langkah 4 form akuisisi)</h2>
+<p class="lead">Sekarang: dokumen kebun & dokumentasi sama-sama grid ubin 3 kolom, tombol kamera/file kecil di dalam ubin, info batas file di bawah. Isi & aturan tetap (surat tanah, dokumen lainnya, dokumentasi maks 3, total maks 8, 5 MB/file).</p>
+<div class="row">
+  <div class="opt"><h3>F0 · Sekarang</h3>
+    <div class="ph"><div class="sb"></div><div class="ab"><b>Foto &amp; dokumen</b><small>Langkah 4 dari 5</small></div>
+      <div class="pad"><div class="sec"><h4>Dokumen kebun <span style="color:var(--t2);font-weight:400">(opsional)</span></h4>
+        <div class="grid"><div class="gt add" style="border-style:solid">Surat tanah<br>Foto · File</div><div class="gt add" style="border-style:solid">Dokumen lainnya<br>Foto · File</div></div>
+        <div style="margin-top:9px;font-weight:700;color:var(--t2)">Dokumentasi kegiatan (opsional) · 1/3</div>
+        <div class="grid" style="margin-top:5px"><div class="gt thumb" style="width:auto;height:auto"></div><div class="gt add" style="border-style:solid">Foto</div><div class="gt add" style="border-style:solid">File</div></div>
+        <div class="h" style="margin-top:5px">Foto atau PDF, maks 5 MB per file · total lampiran 1/8</div></div></div>
+      <div class="cta">Lanjut</div></div>
+    <p>Pembanding.</p></div>
+
+  <div class="opt"><h3>F1 · Daftar slot (rekomendasi)</h3>
+    <div class="ph"><div class="sb"></div><div class="ab"><b>Foto &amp; dokumen</b><small>Langkah 4 dari 5</small></div>
+      <div class="steps"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div>
+      <div class="pad">
+        <div class="prog">Lampiran <span class="bar"><i style="width:25%"></i></span> 2/8</div>
+        <div class="sec"><h4>Dokumen kebun</h4><div class="h">Opsional · 1 file per jenis</div>
+          <div class="slot"><span class="pdf">PDF</span><div class="nm"><b>Surat tanah / SKT</b><span>skt_kb12.pdf · 820 KB</span></div><span class="ok">✓</span><span style="color:var(--t2)">✕</span></div>
+          <div class="slot"><span class="ic icg">▤</span><div class="nm"><b>Dokumen lainnya</b><span>Belum ada</span></div><span class="btn">Foto</span><span class="btn">File</span></div></div>
+        <div class="sec"><h4>Dokumentasi kegiatan · 1/3</h4><div class="h">Foto kunjungan, kebun, dll.</div>
+          <div class="grid"><div class="gt thumb" style="width:auto;height:auto"><span class="x">✕</span></div><div class="gt add">＋<br>Tambah</div></div></div>
+        <div class="h">Foto/PDF, maks 5 MB per file</div></div>
+      <div class="cta">Lanjut</div></div>
+    <p>Dokumen wajib-jenis jadi baris (nama jelas, status ✓, tombol Foto/File besar). Dokumentasi tetap grid foto dengan 1 tombol "Tambah" (pilih kamera/galeri/file). Batas file jadi bar di atas.</p></div>
+
+  <div class="opt"><h3>F2 · Checklist kartu</h3>
+    <div class="ph"><div class="sb"></div><div class="ab"><b>Foto &amp; dokumen</b><small>Langkah 4 dari 5</small></div>
+      <div class="pad">
+        <div class="card" style="padding:9px;margin-bottom:7px;display:flex;gap:8px;align-items:center;border-color:#BFE3CC"><span class="pdf">PDF</span><div style="flex:1"><b>Surat tanah / SKT</b><div class="st" style="color:var(--t2)">skt_kb12.pdf · 820 KB</div></div><span class="tag tok">Ada</span></div>
+        <div class="card" style="padding:9px;margin-bottom:7px;border-style:dashed"><div style="display:flex;gap:8px;align-items:center"><span class="ic icg">▤</span><div style="flex:1"><b>Dokumen lainnya</b><div style="color:var(--t2);font-size:9.5px">Opsional</div></div></div>
+          <div style="display:flex;gap:6px;margin-top:7px"><span class="btn" style="flex:1;text-align:center;padding:6px">Ambil foto</span><span class="btn" style="flex:1;text-align:center;padding:6px">Pilih file</span></div></div>
+        <div class="card" style="padding:9px"><div style="display:flex;justify-content:space-between"><b>Dokumentasi kegiatan</b><span style="color:var(--t2)">1/3</span></div>
+          <div style="display:flex;gap:6px;margin-top:7px"><div class="thumb" style="width:52px;height:52px"></div><div class="gt add" style="width:52px;height:52px">＋</div></div></div>
+        <div class="h" style="margin-top:6px;color:var(--t2);font-size:9.5px">Total lampiran 2/8 · maks 5 MB per file</div></div>
+      <div class="cta">Lanjut</div></div>
+    <p>Setiap jenis = satu kartu. Kosong = kartu garis putus dengan 2 tombol lebar (mudah dipencet di lapangan). Terisi = kartu hijau "Ada". Paling jelas, sedikit lebih panjang.</p></div>
+
+  <div class="opt"><h3>F3 · Galeri penuh</h3>
+    <div class="ph"><div class="sb"></div><div class="ab"><b>Foto &amp; dokumen</b><small>Langkah 4 dari 5</small></div>
+      <div class="pad">
+        <div class="sec"><div style="display:flex;justify-content:space-between"><h4>Semua lampiran</h4><span style="color:var(--t2)">2/8</span></div>
+          <div class="grid" style="margin-top:6px">
+            <div class="gt" style="background:var(--el);display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--e);font-weight:800;font-size:9px">PDF<span style="color:var(--t);font-weight:600;font-size:8px">Surat tanah</span></div>
+            <div class="gt thumb" style="width:auto;height:auto"><span class="x">✕</span></div>
+            <div class="gt add">＋<br>Tambah</div></div></div>
+        <div class="sec"><h4>Belum dilengkapi</h4>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px"><span class="chip">＋ Dokumen lainnya</span><span class="chip">＋ Dokumentasi (2 lagi)</span></div></div></div>
+      <div class="cta">Lanjut</div></div>
+    <p>Semua file di satu galeri; saat tambah, pilih jenisnya. Ringkas, tapi jenis dokumen kurang terlihat sekilas.</p></div>
+</div>
+</body></html>

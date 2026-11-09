@@ -1,0 +1,1659 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+import 'app_shell.dart' show BootstrapGapSource;
+import 'dop_page.dart';
+import 'form_kit.dart';
+import 'gap.dart';
+import 'gap_page.dart';
+import 'install_prompt.dart';
+import 'monev.dart' show monevKebunFrom;
+import 'monev_page.dart';
+import 'offline_map.dart';
+import 'main.dart' show AcquisitionDraft, AcquisitionDraftPage, DraftStore;
+import 'server.dart';
+import 'session.dart';
+import 'theme.dart';
+
+/// Beranda v2 (mockup Stella s2 opsi B+C): dua tombol besar, kotak ringkasan
+/// yang sekaligus filter, cari + chip menempel, daftar per hari, detail dengan
+/// perjalanan pengajuan, menu bawah Beranda · Akun.
+
+/// Status pengajuan versi pengaju (disederhanakan dari doc 101 §3).
+enum SubSt { draft, fail, review, sidx, conflict, approved, rej, ok }
+
+const _stInfo = <SubSt, (String, PillTone, String)>{
+  SubSt.draft: ('Draft', PillTone.neutral, 'Belum diajukan · tersimpan di HP'),
+  SubSt.fail: ('Gagal kirim', PillTone.bad, 'Buka lalu kirim ulang saat ada sinyal'),
+  SubSt.review: ('Menunggu review', PillTone.info, 'Sudah diterima server'),
+  SubSt.sidx: ('Tertahan · SIDX', PillTone.warn, 'Petani belum terdaftar di SIDX'),
+  SubSt.conflict: ('Tertahan · cek ulang', PillTone.warn, 'Reviewer sedang mengecek / mengoreksi'),
+  SubSt.approved: ('Disetujui', PillTone.info, 'Sedang dimasukkan ke data utama'),
+  SubSt.rej: ('Ditolak', PillTone.bad, 'Ditolak reviewer'),
+  SubSt.ok: ('Diterima', PillTone.ok, 'Sudah masuk data kebun'),
+};
+
+/// `review_status` server → status pengaju. Nilai tak dikenal = masih diproses.
+SubSt subStFromServer(String s) => switch (s) {
+  'PENDING_SIDX' => SubSt.sidx,
+  'NEEDS_REVIEW_CORRECTION' || 'CONFLICT' || 'PROMOTION_FAILED' => SubSt.conflict,
+  'APPROVED' || 'PROMOTING' => SubSt.approved,
+  'REJECTED' => SubSt.rej,
+  'PROMOTED' => SubSt.ok,
+  _ => SubSt.review,
+};
+
+String _group(SubSt s) => switch (s) {
+  SubSt.draft => 'draft',
+  SubSt.fail => 'kirim',
+  SubSt.rej || SubSt.ok => 'selesai',
+  _ => 'proses',
+};
+bool _needAct(SubSt s) => s == SubSt.draft || s == SubSt.fail || s == SubSt.rej;
+
+class HomeItem {
+  const HomeItem({
+    required this.gap,
+    required this.id,
+    required this.title,
+    required this.sub,
+    required this.st,
+    this.time,
+    this.prog = 0,
+    this.of = 0,
+    this.draftIndex,
+    this.note = '',
+  });
+  final bool gap;
+  final String id;
+  final String title;
+  final String sub;
+  final SubSt st;
+  final DateTime? time;
+  final int prog;
+  final int of;
+  final int? draftIndex;
+  final String note;
+  String get code => '${gap ? 'GAP' : 'AKS'}-${id.length >= 6 ? id.substring(0, 6).toUpperCase() : id}';
+}
+
+const _bulan3 = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+String _two(int v) => v.toString().padLeft(2, '0');
+
+String timeLabel(DateTime? t, DateTime now) {
+  if (t == null) return 'Waktu tidak tercatat';
+  final d = DateTime(t.year, t.month, t.day), n = DateTime(now.year, now.month, now.day);
+  final hm = '${_two(t.hour)}.${_two(t.minute)}';
+  if (d == n) return 'Hari ini $hm';
+  if (d == n.subtract(const Duration(days: 1))) return 'Kemarin $hm';
+  return '${t.day} ${_bulan3[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
+}
+
+String dayGroup(DateTime? t, DateTime now) {
+  final l = timeLabel(t, now);
+  return l.startsWith('Hari ini')
+      ? 'HARI INI'
+      : l.startsWith('Kemarin')
+      ? 'KEMARIN'
+      : 'SEBELUMNYA';
+}
+
+SubSt _stOf(SubmitService? s, String id) {
+  final e = id.isEmpty ? null : s?.status(id);
+  if (e == null) return SubSt.draft;
+  if (!e.sent) return SubSt.fail;
+  return subStFromServer(s!.reviewOf(id));
+}
+
+/// Gabungan draft akuisisi + GAP di HP dengan status kirim/review.
+List<HomeItem> buildHomeItems(
+  List<AcquisitionDraft> acq,
+  List<GapDraft> gap,
+  SubmitService? submit, {
+  GapPackage? pkg,
+}) {
+  final out = <HomeItem>[];
+  for (var i = 0; i < acq.length; i++) {
+    final d = acq[i];
+    final area = d.areaHa;
+    final prog = [
+      d.petani.trim().isNotEmpty,
+      d.kampungId.isNotEmpty && d.jenisId.isNotEmpty && d.tahun.trim().isNotEmpty,
+      d.polygon.length >= 4,
+      d.evidence.isNotEmpty,
+    ].where((x) => x).length;
+    final e = d.clientSubmissionId.isEmpty ? null : submit?.status(d.clientSubmissionId);
+    out.add(
+      HomeItem(
+        gap: false,
+        id: d.clientSubmissionId.isEmpty ? 'draft$i' : d.clientSubmissionId,
+        title: 'Akuisisi · ${d.petani.trim().isEmpty ? 'petani belum dipilih' : d.petani.trim()}',
+        sub: [
+          d.kampung.trim().isEmpty ? 'kampung belum dipilih' : d.kampung.trim(),
+          if (area != null) '${area.toStringAsFixed(2).replaceAll('.', ',')} ha',
+          if (d.evidence.isNotEmpty) '${d.evidence.length} foto',
+        ].join(' · '),
+        st: _stOf(submit, d.clientSubmissionId),
+        prog: prog,
+        of: 4,
+        draftIndex: i,
+        time: DateTime.tryParse(e?.at ?? '') ?? DateTime.tryParse(d.savedAt),
+        note: e != null && !e.sent ? e.error : '',
+      ),
+    );
+  }
+  for (final d in gap) {
+    final e = submit?.status(d.id);
+    out.add(
+      HomeItem(
+        gap: true,
+        id: d.id,
+        title: 'GAP · ${d.kebunLabel}',
+        sub: GapPackage.scopeLabels[d.scope] ?? d.scope,
+        st: _stOf(submit, d.id),
+        prog: d.answers.length,
+        of: pkg?.paramsFor(d.scope).length ?? 0,
+        time: DateTime.tryParse(e?.at ?? '') ?? DateTime.tryParse(d.createdAt),
+        note: e != null && !e.sent ? e.error : '',
+      ),
+    );
+  }
+  out.sort((a, b) => (b.time ?? DateTime(0)).compareTo(a.time ?? DateTime(0)));
+  return out;
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({
+    super.key,
+    required this.owner,
+    required this.store,
+    this.user,
+    this.data,
+    this.api,
+    this.submit,
+    this.syncing = false,
+    this.error = '',
+    this.onSync,
+    this.onLogout,
+    this.onRelogin,
+    this.now,
+    this.install,
+    this.offlineMap,
+  });
+  final String owner;
+  final DraftStore store;
+
+  /// Null = mode contoh tanpa login (tes / demo).
+  final SessionUser? user;
+  final BootstrapData? data;
+  final NocoApi? api;
+  final SubmitService? submit;
+  final bool syncing;
+  final String error;
+  final VoidCallback? onSync;
+  final VoidCallback? onLogout;
+  final VoidCallback? onRelogin;
+  final DateTime? now;
+
+  /// Ajakan pasang di layar utama (web HP). Null = deteksi dari browser.
+  final InstallSupport? install;
+
+  /// Status unduh peta offline (dari sinkron). Null = tidak ditampilkan.
+  final OfflineMapController? offlineMap;
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+const _filters = [
+  ('all', 'Semua'),
+  ('act', 'Perlu tindakan'),
+  ('kirim', 'Antrean'),
+  ('proses', 'Diproses'),
+  ('selesai', 'Selesai'),
+];
+
+class _HomePageState extends State<HomePage> {
+  int _tab = 0;
+  String _flt = 'all';
+  final _q = TextEditingController();
+  List<AcquisitionDraft> _acq = [];
+  List<GapDraft> _gap = [];
+  bool _loading = true;
+  String _loadError = '';
+  late final InstallSupport _inst = widget.install ?? InstallSupport.detect();
+  late bool _instHidden = _inst.dismissed;
+
+  @override
+  void initState() {
+    super.initState();
+    _q.addListener(() => setState(() {}));
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomePage old) {
+    super.didUpdateWidget(old);
+    if (old.owner != widget.owner || old.store != widget.store) _load();
+  }
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _loadError = '';
+    });
+    try {
+      final raw = await widget.store.read(widget.owner);
+      final graw = await widget.store.read('gap:${widget.owner}');
+      var acq = <AcquisitionDraft>[];
+      if (raw != null && raw.isNotEmpty) {
+        final j = jsonDecode(raw);
+        acq = j is Map && j['drafts'] is List
+            ? [
+                for (final x in j['drafts'] as List)
+                  if (x is Map) AcquisitionDraft.fromJson(x.cast<String, dynamic>()),
+              ]
+            : j is Map
+            ? [AcquisitionDraft.fromJson(j.cast<String, dynamic>())]
+            : [];
+      }
+      if (!mounted) return;
+      setState(() {
+        _acq = acq;
+        _gap = decodeGapDrafts(graw);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadError = 'Daftar pengajuan di HP tidak bisa dibaca.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  GapPackage? get _pkg {
+    final j = widget.data?.gapPackage;
+    if (j == null) return null;
+    try {
+      return GapPackage.fromJson(j);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _canAcq => widget.user == null || widget.data != null;
+  bool get _canGap => widget.user == null || widget.data?.gapPackage != null;
+
+  Future<void> _openAcq({int? index, bool fresh = false}) async {
+    final b = widget.data;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => b == null
+            ? AcquisitionDraftPage(owner: widget.owner, store: widget.store, openIndex: index, startNew: fresh)
+            : AcquisitionDraftPage(
+                owner: widget.owner,
+                store: widget.store,
+                openIndex: index,
+                startNew: fresh,
+                lookups: ServerLookups(b, api: widget.api),
+                submit: widget.submit,
+                user: widget.user,
+              ),
+      ),
+    );
+    if (mounted) _load();
+  }
+
+  Future<void> _openGap({String? id}) async {
+    final b = widget.data;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => b == null
+            ? GapPage(owner: widget.owner, store: widget.store, openId: id)
+            : GapPage(
+                owner: widget.owner,
+                store: widget.store,
+                packages: BootstrapGapSource(b.gapPackage),
+                kebun: gapKebunFrom(b),
+                submit: widget.submit,
+                user: widget.user,
+                openId: id,
+              ),
+      ),
+    );
+    if (mounted) _load();
+  }
+
+  void _openItem(HomeItem i) {
+    final edit = i.st == SubSt.draft || i.st == SubSt.fail;
+    void cont() => i.gap ? _openGap(id: i.id) : _openAcq(index: i.draftIndex);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SubmissionDetailPage(
+          item: i,
+          now: widget.now,
+          account: widget.user?.username ?? 'mode contoh',
+          onContinue: edit
+              ? () {
+                  Navigator.pop(context);
+                  cont();
+                }
+              : null,
+          onView: edit
+              ? null
+              : () {
+                  Navigator.pop(context);
+                  cont();
+                },
+        ),
+      ),
+    );
+  }
+
+  String get _roleLabel {
+    final r = widget.user?.roles ?? const [];
+    return r.contains('plantpemandu')
+        ? 'Pemandu'
+        : r.contains('plant_ff')
+        ? 'FF'
+        : 'Petugas';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.user;
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        toolbarHeight: _tab == 0 ? 66 : kToolbarHeight,
+        title: _tab == 0
+            ? _greeting(u)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Akun'),
+                  Text(
+                    u == null ? 'Mode contoh · belum login' : '$_roleLabel · ${u.username}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFFCFE8D9)),
+                  ),
+                ],
+              ),
+        actions: [
+          if (widget.onSync != null)
+            IconButton(
+              key: const Key('syncData'),
+              tooltip: 'Perbarui data & status',
+              onPressed: widget.syncing ? null : widget.onSync,
+              icon: widget.syncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.sync),
+            ),
+        ],
+      ),
+      body: withNetBanner(
+        widget.api,
+        busy: widget.syncing ? 'Memperbarui data & status…' : '',
+        _tab == 0 ? _home() : _akun(),
+      ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: KC.border2)),
+        ),
+        child: NavigationBar(
+          height: 64,
+          backgroundColor: Colors.white,
+          indicatorColor: KC.greenSoft,
+          elevation: 0,
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(
+              key: Key('navHome'),
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home, color: KC.green),
+              label: 'Beranda',
+            ),
+            NavigationDestination(
+              key: Key('navAkun'),
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person, color: KC.green),
+              label: 'Akun',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- beranda
+
+  // Beranda B1 (owner 2026-11-04): sapaan + info data di header hijau, 4 angka jadi
+  // satu kartu yang menempel di bawah header, menu akuisisi/GAP jadi tombol ringkas.
+  Widget _greeting(SessionUser? u) {
+    final h = (widget.now ?? DateTime.now()).hour;
+    final salam = h < 11
+        ? 'Selamat pagi'
+        : h < 15
+        ? 'Selamat siang'
+        : h < 18
+        ? 'Selamat sore'
+        : 'Selamat malam';
+    final b = widget.data;
+    final info = u == null
+        ? 'Mode contoh · belum login'
+        : b == null
+        ? '$_roleLabel · data kerja belum terunduh'
+        : '$_roleLabel · diperbarui ${_fmtIso(b.fetchedAt).toLowerCase()} · ${b.petani.length} petani';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          u == null ? 'COCO' : '$salam,',
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: Color(0xFFCFE8D9)),
+        ),
+        Text(
+          u == null ? 'Beranda' : u.display,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
+        ),
+        Text(
+          info,
+          key: const Key('homeInfo'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: Color(0xFFB9DEC8)),
+        ),
+      ],
+    );
+  }
+
+  Widget _actBtn(Key key, IconData icon, String title, String sub, bool on, VoidCallback tap, {bool gap = false}) =>
+      Expanded(
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            key: key,
+            borderRadius: BorderRadius.circular(14),
+            onTap: on ? tap : null,
+            child: Opacity(
+              opacity: on ? 1 : .5,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: KC.border2),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: gap ? const Color(0xFFEAF1F8) : KC.greenSoft,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(icon, size: 19, color: gap ? KC.blue : KC.green),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              height: 1.2,
+                              fontWeight: FontWeight.w700,
+                              color: KC.text,
+                            ),
+                          ),
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, height: 1.2, color: KC.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _actions() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+    child: IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _actBtn(
+            const Key('menuAkuisisi'),
+            Icons.pentagon_outlined,
+            'Akuisisi kebun baru',
+            'Petani, data, batas',
+            _canAcq,
+            () => _openAcq(fresh: true),
+          ),
+          const SizedBox(width: 10),
+          _actBtn(
+            const Key('menuGap'),
+            Icons.assignment_outlined,
+            'GAP',
+            widget.data != null && widget.data!.gapPackage == null ? 'GAP belum aktif' : 'Pilih kebun lalu nilai',
+            _canGap,
+            () => _openGap(),
+            gap: true,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// Tugas DOP (P1b). Hanya untuk akun login (mode contoh tidak punya task).
+  Widget _dopAction() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+    child: Row(children: [
+      _actBtn(const Key('menuDop'), Icons.event_note_outlined, 'Tugas saya', 'Tandai selesai / isi alasan DOP',
+          true, _openDop, gap: true),
+      const SizedBox(width: 10),
+      _actBtn(const Key('menuMonev'), Icons.agriculture_outlined, 'Kunjungan kebun', 'Monev: GAP, bantuan, panen',
+          true, _openMonev, gap: true),
+    ]),
+  );
+
+  Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task}) async {
+    final u = widget.user;
+    if (u == null) return;
+    final b = widget.data;
+    GapPackage? pkg;
+    try {
+      pkg = b?.gapPackage == null ? null : GapPackage.fromJson(b!.gapPackage!);
+    } catch (_) {
+      pkg = null;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevPage(
+      store: widget.store, user: u, api: widget.api, submit: widget.submit, gap: pkg,
+      kebun: monevKebunFrom(b?.kebun ?? const []), task: task,
+    )));
+  }
+
+  Future<void> _openDop() async {
+    final u = widget.user;
+    if (u == null) return;
+    final b = widget.data;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => DopPage(
+      store: widget.store, user: u, api: widget.api, submit: widget.submit,
+      kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
+      petaniLabels: {for (final p in b?.petani ?? const <Map<String, dynamic>>[]) '${p['id']}': '${p['nama_lengkap'] ?? 'Petani'}'},
+      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+    )));
+  }
+
+  /// Kartu angka yang "mengambang" di atas sambungan header hijau. Ketuk = filter.
+  Widget _stats(List<HomeItem> all) {
+    final na = all.where((i) => _needAct(i.st)).length;
+    int cnt(String g) => all.where((i) => _group(i.st) == g).length;
+    final s = [
+      ('act', 'Perlu tindakan', na),
+      ('kirim', 'Antrean', cnt('kirim')),
+      ('proses', 'Diproses', cnt('proses')),
+      ('selesai', 'Selesai', cnt('selesai')),
+    ];
+    // Label pendek di kartu angka (1 baris rata); arti lengkap tetap di chip filter.
+    const short = {'act': 'Tindakan'};
+    return Stack(
+      children: [
+        Container(height: 34, color: KC.green),
+        Container(
+          margin: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: KC.border2),
+            boxShadow: const [BoxShadow(color: Color(0x1A0B3D20), blurRadius: 14, offset: Offset(0, 4))],
+          ),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (k, full, n) in s) ...[
+                  if (k != 'act')
+                    const VerticalDivider(width: 1, thickness: 1, indent: 8, endIndent: 8, color: KC.border2),
+                  Expanded(
+                    child: Material(
+                      color: _flt == k ? KC.greenSoft : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        key: Key('stat-$k'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => setState(() => _flt = _flt == k ? 'all' : k),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                          child: Column(
+                            children: [
+                              Text(
+                                '$n',
+                                style: TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w800,
+                                  color: k == 'act' && n > 0 ? KC.error : KC.text,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                short[k] ?? full,
+                                semanticsLabel: full,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w600,
+                                  color: _flt == k ? KC.green : KC.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _searchBar(int na) => Container(
+    color: KC.bg,
+    padding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: SizedBox(
+            height: 42,
+            child: TextField(
+              key: const Key('homeSearch'),
+              controller: _q,
+              decoration: InputDecoration(
+                hintText: 'Cari petani, kebun, atau nomor',
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                prefixIcon: const Icon(Icons.search, size: 20, color: KC.faint),
+                hintStyle: const TextStyle(fontSize: 14, color: KC.faint),
+                prefixIconConstraints: const BoxConstraints(minWidth: 40),
+                suffixIcon: _q.text.isEmpty
+                    ? null
+                    : IconButton(icon: const Icon(Icons.close, size: 18), onPressed: _q.clear),
+              ),
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 34,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            children: [
+              for (final (k, l) in _filters)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GestureDetector(
+                    key: Key('chip-$k'),
+                    onTap: () => setState(() => _flt = k),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _flt == k ? KC.green : Colors.white,
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: _flt == k ? KC.green : KC.line, width: 1.5),
+                      ),
+                      child: Row(
+                        children: [
+                          Text(
+                            l,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: _flt == k ? Colors.white : KC.text2,
+                            ),
+                          ),
+                          if (k == 'act' && na > 0)
+                            Container(
+                              margin: const EdgeInsets.only(left: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: _flt == k ? Colors.white24 : KC.error,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                '$na',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  bool _match(HomeItem i) {
+    final q = _q.text.trim().toLowerCase();
+    if (q.isNotEmpty && !'${i.title} ${i.code} ${i.sub}'.toLowerCase().contains(q)) return false;
+    return _flt == 'all' || (_flt == 'act' ? _needAct(i.st) : _group(i.st) == _flt);
+  }
+
+  Widget _row(HomeItem i, DateTime now, {bool last = false}) {
+    final (label, tone, _) = _stInfo[i.st]!;
+    return InkWell(
+      key: Key('item-${i.id}'),
+      onTap: () => _openItem(i),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+        decoration: BoxDecoration(
+          border: last ? null : const Border(bottom: BorderSide(color: KC.border2)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: i.gap ? const Color(0xFFEAF1F8) : KC.greenSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                i.gap ? Icons.assignment_outlined : Icons.pentagon_outlined,
+                size: 20,
+                color: i.gap ? KC.blue : KC.green,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          i.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: KC.text),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(timeLabel(i.time, now), style: const TextStyle(fontSize: 11.5, color: KC.faint)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${i.code} · ${i.sub}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5, color: KC.muted),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Pill(label, tone: tone),
+                      if (i.st == SubSt.draft && i.of > 0) ...[
+                        const SizedBox(width: 6),
+                        SizedBox(
+                          width: 56,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value: i.prog / i.of,
+                              minHeight: 5,
+                              backgroundColor: KC.border2,
+                              color: KC.green,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            i.gap ? '${i.prog}/${i.of} parameter' : '${i.prog}/${i.of} langkah',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, color: KC.faint),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (i.note.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(i.note, style: const TextStyle(fontSize: 12.5, color: KC.error)),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _secTitle(String t, {Widget? trailing, EdgeInsets pad = const EdgeInsets.fromLTRB(18, 14, 18, 6)}) => Padding(
+    padding: pad,
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            t,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.muted, letterSpacing: .6),
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
+
+  Widget _card(List<Widget> kids) => Container(
+    margin: const EdgeInsets.symmetric(horizontal: 14),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: KC.border2),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(children: kids),
+  );
+
+  Widget _alert(String title, String body, {required bool bad, Widget? action, Key? key}) => Container(
+    key: key,
+    margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+    decoration: BoxDecoration(color: bad ? KC.errorSoft : KC.warnSoft, borderRadius: BorderRadius.circular(14)),
+    child: Row(
+      children: [
+        Icon(Icons.error_outline, size: 20, color: bad ? KC.error : KC.warn),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (title.isNotEmpty)
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: bad ? const Color(0xFF8E1F1B) : const Color(0xFF7A5C00),
+                  ),
+                ),
+              Text(
+                body,
+                style: TextStyle(fontSize: 13, color: bad ? const Color(0xFF8E1F1B) : const Color(0xFF7A5C00)),
+              ),
+            ],
+          ),
+        ),
+        ?action,
+      ],
+    ),
+  );
+
+  Widget _empty(String title, String body, {IconData icon = Icons.eco_outlined, Widget? action}) => Padding(
+    padding: const EdgeInsets.fromLTRB(30, 40, 30, 30),
+    child: Column(
+      children: [
+        Icon(icon, size: 44, color: const Color(0xFF9FD3B4)),
+        const SizedBox(height: 8),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KC.text),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          body,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 13, color: KC.muted),
+        ),
+        if (action != null) ...[const SizedBox(height: 12), action],
+      ],
+    ),
+  );
+
+  Widget _home() {
+    final now = widget.now ?? DateTime.now();
+    final all = buildHomeItems(_acq, _gap, widget.submit, pkg: _pkg);
+    final top = <Widget>[
+      _stats(all),
+      if (widget.error.isNotEmpty)
+        _alert(
+          '',
+          widget.error,
+          bad: true,
+          key: const Key('homeError'),
+          action: widget.error.contains('Login ulang') && widget.onRelogin != null
+              ? TextButton(key: const Key('relogin'), onPressed: widget.onRelogin, child: const Text('Login ulang'))
+              : null,
+        ),
+      if (widget.user != null && widget.data == null && !widget.syncing)
+        _alert('Data kerja belum terunduh', 'Ketuk tombol perbarui di kanan atas saat ada sinyal.', bad: false),
+      if (widget.offlineMap != null) _mapStatus(widget.offlineMap!),
+      _actions(),
+      if (widget.user != null) _dopAction(),
+      if (_inst.kind != InstallKind.none && !_instHidden) _installCard(),
+    ];
+    if (_loading) {
+      return ListView(
+        children: [
+          ...top,
+          const Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      );
+    }
+    if (_loadError.isNotEmpty) {
+      return ListView(
+        children: [
+          ...top,
+          _empty(
+            'Daftar tidak bisa dibaca',
+            '$_loadError Draft tidak dihapus.',
+            icon: Icons.error_outline,
+            action: OutlinedButton(key: const Key('homeRetry'), onPressed: _load, child: const Text('Coba lagi')),
+          ),
+        ],
+      );
+    }
+    if (all.isEmpty) {
+      return ListView(
+        children: [...top, _empty('Belum ada pengajuan', 'Mulai dari "Akuisisi kebun baru" atau "GAP" di atas.')],
+      );
+    }
+    final na = all.where((i) => _needAct(i.st)).length;
+    final list = all.where(_match).toList();
+    final byDay = <String, List<HomeItem>>{};
+    for (final i in list) {
+      (byDay[dayGroup(i.time, now)] ??= []).add(i);
+    }
+    final lbl = _filters.firstWhere((f) => f.$1 == _flt).$2;
+    return CustomScrollView(
+      key: const Key('homeList'),
+      slivers: [
+        SliverList.list(children: [...top, const SizedBox(height: 6)]),
+        SliverPersistentHeader(pinned: true, delegate: _Pinned(100, _searchBar(na))),
+        SliverList.list(
+          children: [
+            if (_flt != 'all' || _q.text.isNotEmpty)
+              _secTitle(
+                '${lbl.toUpperCase()} · ${list.length}',
+                pad: const EdgeInsets.fromLTRB(18, 4, 18, 0),
+                trailing: GestureDetector(
+                  key: const Key('resetFilter'),
+                  onTap: () {
+                    _q.clear();
+                    setState(() => _flt = 'all');
+                  },
+                  child: const Text(
+                    'Hapus filter',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.green),
+                  ),
+                ),
+              ),
+            if (list.isEmpty)
+              _empty('Tidak ada yang cocok', 'Coba kata lain atau hapus filter.', icon: Icons.search_off),
+            for (final e in byDay.entries) ...[
+              _secTitle(e.key, pad: const EdgeInsets.fromLTRB(18, 10, 18, 4)),
+              _card([for (var k = 0; k < e.value.length; k++) _row(e.value[k], now, last: k == e.value.length - 1)]),
+            ],
+            const SizedBox(height: 28),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------- akun
+
+  Widget _kv(IconData ic, String l, String v, {Key? key}) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: KC.border2)),
+    ),
+    child: Row(
+      children: [
+        Icon(ic, size: 20, color: KC.text2),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(l, style: const TextStyle(fontSize: 14, color: KC.text)),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          v,
+          key: key,
+          textAlign: TextAlign.right,
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: KC.text2),
+        ),
+      ],
+    ),
+  );
+
+  String _fmtIso(String iso) {
+    final t = DateTime.tryParse(iso);
+    return t == null
+        ? '-'
+        : timeLabel(t.toLocal(), widget.now ?? DateTime.now()).replaceFirst(RegExp(r'^(\d+ \w+)$'), r'$1');
+  }
+
+  // Status unduh peta offline (latar belakang) + tombol hentikan.
+  Widget _mapStatus(OfflineMapController m) => ListenableBuilder(listenable: m, builder: (_, _) {
+    if (!m.running && m.lastResult.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const Key('mapStatus'),
+      margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: KC.border)),
+      child: Row(children: [
+        Icon(m.running ? Icons.download_for_offline_outlined : Icons.map_outlined, color: KC.green, size: 22),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(m.running ? 'Menyimpan peta offline ${m.done + m.failed}/${m.total}' : m.lastResult,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: KC.text)),
+          if (m.running) ...[
+            const SizedBox(height: 6),
+            LinearProgressIndicator(value: m.total == 0 ? null : (m.done + m.failed) / m.total, minHeight: 4,
+                borderRadius: BorderRadius.circular(2)),
+          ],
+        ])),
+        m.running
+            ? TextButton(key: const Key('mapStop'), onPressed: m.stop, child: const Text('Hentikan'))
+            : IconButton(icon: const Icon(Icons.close, size: 18, color: KC.muted), visualDensity: VisualDensity.compact,
+                onPressed: () { m.lastResult = ''; setState(() {}); }),
+      ]),
+    );
+  });
+
+  // Ajakan pasang COCO di layar utama (hanya web dari browser HP).
+  Widget _installCard() => Container(
+    key: const Key('installCard'),
+    margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+    padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+    decoration: BoxDecoration(
+      color: KC.greenSoft,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFCFE8D9)),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.add_to_home_screen, color: KC.green, size: 26),
+        const SizedBox(width: 10),
+        const Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Pasang COCO di layar utama',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: KC.text),
+              ),
+              Text(
+                'Buka seperti aplikasi, lebih stabil saat tanpa sinyal.',
+                style: TextStyle(fontSize: 12, height: 1.25, color: KC.text2),
+              ),
+            ],
+          ),
+        ),
+        TextButton(key: const Key('installGo'), onPressed: _install, child: const Text('Pasang')),
+        IconButton(
+          key: const Key('installHide'),
+          tooltip: 'Tutup',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.close, size: 18, color: KC.muted),
+          onPressed: () {
+            _inst.onDismiss?.call();
+            setState(() => _instHidden = true);
+          },
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _install() async {
+    if (await installCoco(context, _inst)) {
+      _inst.onDismiss?.call();
+      if (mounted) setState(() => _instHidden = true);
+    }
+  }
+
+  Widget _akun() {
+    final u = widget.user, b = widget.data, s = widget.submit;
+    final all = buildHomeItems(_acq, _gap, s, pkg: _pkg);
+    final sent = all.where((i) => i.st != SubSt.draft && i.st != SubSt.fail).length;
+    final fail = all.where((i) => i.st == SubSt.fail).length;
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 22),
+      children: [
+        const SizedBox(height: 12),
+        _card([
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: const BoxDecoration(color: KC.greenSoft, shape: BoxShape.circle),
+                  child: const Icon(Icons.person_outline, size: 26, color: KC.green),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        u == null ? 'Belum login' : 'Masuk sebagai ${u.display}',
+                        key: u == null ? null : const Key('whoami'),
+                        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: KC.text),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        u == null ? 'Mode contoh · data petani/kebun masih contoh' : '$_roleLabel · ${u.username}',
+                        style: const TextStyle(fontSize: 13, color: KC.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ]),
+        _secTitle('PENGIRIMAN'),
+        _card([
+          _kv(Icons.cloud_done_outlined, 'Terkirim ke server', '$sent'),
+          _kv(Icons.cloud_off_outlined, 'Gagal kirim', '$fail'),
+          _kv(Icons.sync, 'Terakhir sinkron', b == null ? 'Belum pernah' : _fmtIso(b.fetchedAt)),
+          if (s != null)
+            _kv(
+              Icons.fact_check_outlined,
+              'Status review dicek',
+              s.reviewCheckedAt.isEmpty ? 'Belum' : _fmtIso(s.reviewCheckedAt),
+            ),
+          if (widget.onSync != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('syncNow'),
+                  onPressed: widget.syncing ? null : widget.onSync,
+                  icon: const Icon(Icons.sync, size: 18),
+                  label: Text(widget.syncing ? 'Memperbarui…' : 'Perbarui data & status'),
+                ),
+              ),
+            ),
+        ]),
+        _secTitle('DATA DI HP'),
+        _card([
+          _kv(Icons.people_outline, 'Petani', b == null ? '-' : '${b.petani.length}'),
+          _kv(Icons.pentagon_outlined, 'Kebun', b == null ? '-' : '${b.kebun.length}'),
+          _kv(
+            Icons.assignment_outlined,
+            'Paket GAP',
+            b == null
+                ? '-'
+                : b.gapPackage == null
+                ? 'Belum aktif'
+                : 'v${b.gapPackage!['version_no']}',
+          ),
+          if (b != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              child: Text(
+                'Data ${b.fetchedAt.length >= 16 ? b.fetchedAt.substring(0, 16).replaceFirst('T', ' ') : b.fetchedAt} · '
+                '${b.petani.length} petani · ${b.kebun.length} kebun · '
+                '${b.gapPackage == null ? 'GAP belum aktif' : 'GAP v${b.gapPackage!['version_no']}'}',
+                key: const Key('dataInfo'),
+                style: const TextStyle(fontSize: 12, color: KC.muted),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 12),
+        if (_inst.kind != InstallKind.none) ...[
+          _card([
+            InkWell(
+              key: const Key('installAkun'),
+              onTap: _install,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  children: [
+                    Icon(Icons.add_to_home_screen, size: 20, color: KC.green),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Pasang COCO di layar utama',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: KC.text),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: KC.muted),
+                  ],
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+        ],
+        if (widget.onLogout != null)
+          _card([
+            InkWell(
+              key: const Key('logout'),
+              onTap: widget.onLogout,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  children: [
+                    Icon(Icons.logout, size: 20, color: KC.error),
+                    SizedBox(width: 12),
+                    Text(
+                      'Keluar',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: KC.error),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ]),
+        const Padding(
+          padding: EdgeInsets.only(top: 14),
+          child: Text(
+            'COCO · draft tersimpan di HP sampai diajukan',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: KC.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Pinned extends SliverPersistentHeaderDelegate {
+  _Pinned(this.h, this.child);
+  final double h;
+  final Widget child;
+  @override
+  double get minExtent => h;
+  @override
+  double get maxExtent => h;
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => SizedBox(height: h, child: child);
+  @override
+  bool shouldRebuild(covariant _Pinned old) => true;
+}
+
+/// Detail pengajuan: perjalanan (timeline), ringkasan, aksi.
+class SubmissionDetailPage extends StatelessWidget {
+  const SubmissionDetailPage({
+    super.key,
+    required this.item,
+    required this.account,
+    this.onContinue,
+    this.onView,
+    this.now,
+  });
+  final HomeItem item;
+  final String account;
+  final VoidCallback? onContinue;
+  final VoidCallback? onView;
+  final DateTime? now;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = item;
+    final (label, tone, desc) = _stInfo[i.st]!;
+    final lvl = switch (i.st) {
+      SubSt.draft => 0,
+      SubSt.fail => 1,
+      SubSt.rej || SubSt.ok => 3,
+      _ => 2,
+    };
+    final steps = [
+      'Disimpan di HP',
+      i.st == SubSt.fail ? 'Gagal kirim' : 'Terkirim ke server',
+      'Direview',
+      i.st == SubSt.rej
+          ? 'Ditolak'
+          : i.st == SubSt.ok
+          ? 'Diterima'
+          : 'Selesai',
+    ];
+    Color? dot(int j) {
+      if (j < lvl) return KC.green;
+      if (j == lvl) {
+        return switch (i.st) {
+          SubSt.rej || SubSt.fail => KC.error,
+          SubSt.ok => KC.green,
+          SubSt.sidx || SubSt.conflict => KC.warn,
+          _ => KC.blue,
+        };
+      }
+      return null;
+    }
+
+    final t = now ?? DateTime.now();
+    final msg = switch (i.st) {
+      SubSt.fail => (
+        'Alasan',
+        i.note.isEmpty ? 'Buka pengajuan lalu ketuk Ajukan lagi saat ada sinyal.' : i.note,
+        true,
+      ),
+      SubSt.sidx => (
+        'Tertahan · SIDX',
+        'Petani belum terdaftar di SIDX. Pengajuan disimpan dan diproses setelah petani terdaftar. Tidak perlu diajukan ulang.',
+        false,
+      ),
+      SubSt.conflict => (
+        'Tertahan',
+        'Reviewer sedang mengecek atau mengoreksi isinya di NocoBase. Tidak perlu diajukan ulang.',
+        false,
+      ),
+      SubSt.rej => (
+        'Ditolak',
+        'Alasan penolakan bisa ditanyakan ke reviewer. Kalau perlu kunjungan ulang, buat pengajuan baru.',
+        true,
+      ),
+      _ => null,
+    };
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(i.code),
+            Text(
+              i.gap ? 'Pengajuan GAP' : 'Pengajuan akuisisi',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFFCFE8D9)),
+            ),
+          ],
+        ),
+      ),
+      body: ListView(
+        key: const Key('detail'),
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  i.title,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: KC.text),
+                ),
+                const SizedBox(height: 4),
+                Text(i.sub, style: const TextStyle(fontSize: 13, color: KC.muted)),
+                const SizedBox(height: 8),
+                Pill(label, tone: tone),
+              ],
+            ),
+          ),
+          if (msg != null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: msg.$3 ? KC.errorSoft : KC.warnSoft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    msg.$1,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: msg.$3 ? const Color(0xFF8E1F1B) : const Color(0xFF7A5C00),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    msg.$2,
+                    key: const Key('detailMsg'),
+                    style: TextStyle(fontSize: 13, color: msg.$3 ? const Color(0xFF8E1F1B) : const Color(0xFF7A5C00)),
+                  ),
+                ],
+              ),
+            ),
+          FormCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'PERJALANAN PENGAJUAN',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.muted, letterSpacing: .6),
+                ),
+                const SizedBox(height: 12),
+                for (var j = 0; j < 4; j++)
+                  IntrinsicHeight(
+                    child: Row(
+                      key: Key('tl-$j'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Column(
+                          children: [
+                            Container(
+                              width: 16,
+                              height: 16,
+                              margin: const EdgeInsets.only(top: 2),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: j < lvl
+                                    ? KC.green
+                                    : j == lvl && (i.st == SubSt.ok || i.st == SubSt.rej)
+                                    ? dot(j)
+                                    : Colors.white,
+                                border: Border.all(color: dot(j) ?? KC.line, width: 3),
+                              ),
+                            ),
+                            if (j < 3) Expanded(child: Container(width: 2, color: j < lvl ? KC.green : KC.border2)),
+                          ],
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  steps[j],
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: dot(j) == null ? KC.faint : KC.text,
+                                  ),
+                                ),
+                                if (j == 0 || j == lvl)
+                                  Text(
+                                    j == 0 && lvl > 0 ? timeLabel(i.time, t) : desc,
+                                    style: const TextStyle(fontSize: 12.5, color: KC.muted),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          FormCard(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Column(
+              children: [
+                KvRow(
+                  'Isi',
+                  i.gap
+                      ? '${i.of > 0 ? '${i.prog}/${i.of}' : i.prog} parameter dijawab'
+                      : '${i.prog}/${i.of} langkah terisi',
+                ),
+                KvRow('Waktu', timeLabel(i.time, t)),
+                KvRow('Akun', account),
+                KvRow(
+                  'Ubah dari HP',
+                  i.st == SubSt.draft || i.st == SubSt.fail ? 'Bisa' : 'Tidak bisa · koreksi oleh reviewer',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: onContinue == null && onView == null
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: KC.border2)),
+                ),
+                child: onContinue != null
+                    ? FilledButton.icon(
+                        key: const Key('detailContinue'),
+                        onPressed: onContinue,
+                        icon: Icon(i.st == SubSt.fail ? Icons.send_outlined : Icons.edit_outlined, size: 18),
+                        label: Text(i.st == SubSt.fail ? 'Buka & kirim ulang' : 'Lanjutkan isi'),
+                      )
+                    : OutlinedButton(
+                        key: const Key('detailView'),
+                        onPressed: onView,
+                        child: const Text('Lihat isi lengkap'),
+                      ),
+              ),
+            ),
+    );
+  }
+}
+
+/// Pasang COCO di layar utama: Android Chrome → dialog instal bawaan; selain itu
+/// panduan langkah. Kembali true bila pengguna menerima dialog instal.
+Future<bool> installCoco(BuildContext context, InstallSupport inst) async {
+  final p = inst.prompt;
+  if (p != null) {
+    try {
+      return await p();
+    } catch (_) {
+      /* jatuh ke panduan manual */
+    }
+  }
+  if (!context.mounted) return false;
+  Widget step(int n, IconData ic, String t) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(
+      children: [
+        Container(
+          width: 26,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(color: KC.green, shape: BoxShape.circle),
+          child: Text(
+            '$n',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Icon(ic, size: 22, color: KC.green),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(t, style: const TextStyle(fontSize: 14, height: 1.3, color: KC.text)),
+        ),
+      ],
+    ),
+  );
+  final steps = switch (inst.kind) {
+    InstallKind.iosOther => [
+      step(1, Icons.content_copy, 'Salin alamat COCO ini, lalu buka di Safari.'),
+      step(2, Icons.ios_share, 'Di Safari ketuk tombol Bagikan (kotak dengan panah ke atas).'),
+      step(3, Icons.add_box_outlined, 'Pilih "Tambahkan ke Layar Utama", lalu "Tambah".'),
+    ],
+    InstallKind.android => [
+      step(1, Icons.more_vert, 'Ketuk menu titik tiga di kanan atas browser.'),
+      step(2, Icons.add_to_home_screen, 'Pilih "Instal aplikasi" atau "Tambahkan ke layar utama".'),
+    ],
+    _ => [
+      step(1, Icons.ios_share, 'Ketuk tombol Bagikan di bawah layar Safari (kotak dengan panah ke atas).'),
+      step(2, Icons.add_box_outlined, 'Gulir lalu pilih "Tambahkan ke Layar Utama".'),
+      step(3, Icons.check_circle_outline, 'Ketuk "Tambah". Buka COCO dari ikon hijau di layar utama.'),
+    ],
+  };
+  await showKSheet<void>(
+    context,
+    (c) => SheetFrame(
+      title: 'Pasang COCO di layar utama',
+      tall: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Column(
+          key: const Key('installGuide'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ...steps,
+            const SizedBox(height: 8),
+            const Text(
+              'Setelah terpasang, selalu buka COCO dari ikon itu supaya data offline tetap tersimpan.',
+              style: TextStyle(fontSize: 12.5, color: KC.muted),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Mengerti')),
+          ],
+        ),
+      ),
+    ),
+  );
+  return false;
+}

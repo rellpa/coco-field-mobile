@@ -1,0 +1,447 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+
+import 'doc_slots.dart';
+import 'evidence.dart';
+import 'gap.dart';
+import 'main.dart' show DraftStore;
+import 'server.dart';
+import 'session.dart';
+import 'theme.dart';
+
+/// Sumber paket GAP. Kelak: unduhan server setelah login.
+abstract class GapPackageSource {
+  Future<GapPackage> load();
+}
+
+class AssetGapPackageSource implements GapPackageSource {
+  const AssetGapPackageSource();
+  @override
+  Future<GapPackage> load() async => GapPackage.fromJson(
+      jsonDecode(await rootBundle.loadString('assets/gap_package_fixture.json')) as Map<String, dynamic>);
+}
+
+/// Kebun contoh + riwayat GAP-nya (kelak dari server, untuk auto-scope).
+const fixtureGapKebun = [
+  GapKebunContext(id: 'fx-kb-dev', label: 'KB-FX-001 · Petani Contoh A', stream: 'DEVELOPMENT',
+      hint: 'Development'),
+  GapKebunContext(id: 'fx-kb-pres1', label: 'KB-FX-002 · Petani Contoh B', stream: 'PRESERVATION',
+      devFinal: true, hint: 'Preservation · ada GAP DEV FINAL, belum continuation'),
+  GapKebunContext(id: 'fx-kb-pres2', label: 'KB-FX-003 · Petani Uji C', stream: 'PRESERVATION',
+      devFinal: true, contDone: true, hint: 'Preservation · continuation sudah ada'),
+  GapKebunContext(id: 'fx-kb-rehab', label: 'KB-FX-004 · Petani Contoh A', stream: 'REHABILITATION',
+      hint: 'Rehabilitation'),
+];
+
+String fmtScore(double? v) => v == null ? '—' : v.toStringAsFixed(2);
+
+class GapPage extends StatefulWidget {
+  const GapPage({super.key, required this.owner, required this.store,
+      this.packages = const AssetGapPackageSource(), this.kebun = fixtureGapKebun, this.today,
+      this.picker = const PlatformEvidencePicker(),
+      this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_gap'), this.submit, this.user, this.openId});
+  /// Dari beranda: langsung buka draft GAP dengan id ini.
+  final String? openId;
+  final SubmitService? submit;
+  final SessionUser? user;
+  final EvidencePicker picker;
+  final EvidenceStore evidenceStore;
+  final String owner;
+  final DraftStore store;
+  final GapPackageSource packages;
+  final List<GapKebunContext> kebun;
+  final DateTime? today;
+  @override
+  State<GapPage> createState() => _GapPageState();
+}
+
+class _GapPageState extends State<GapPage> {
+  GapPackage? _pkg;
+  String? _error;
+  List<GapDraft> _drafts = [];
+  GapDraft? _active;
+  /// Salinan JSON saat terakhir disimpan, untuk deteksi perubahan.
+  String _savedJson = '';
+  final _date = TextEditingController();
+  final _notes = TextEditingController();
+  String _message = '';
+  bool _picking = false;
+  bool _busy = false;
+
+  String get _key => 'gap:${widget.owner}';
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    try {
+      final pkg = await widget.packages.load();
+      final raw = await widget.store.read(_key);
+      if (!mounted) return;
+      setState(() { _pkg = pkg; _drafts = decodeGapDrafts(raw); });
+      final o = _drafts.where((d) => d.id == widget.openId).firstOrNull;
+      if (o != null) _open(o);
+      // Baca sukses → buang folder evidence GAP yang tidak dirujuk draft mana pun.
+      widget.evidenceStore.removeOrphans({for (final d in _drafts) d.id}).catchError((_) {});
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Paket GAP tidak bisa dibaca: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _date.dispose(); _notes.dispose();
+    super.dispose();
+  }
+
+  bool get _dirty => _active != null && jsonEncode(_snapshot().toJson()) != _savedJson;
+
+  GapDraft _snapshot() {
+    final a = _active!;
+    return GapDraft(id: a.id, kebunId: a.kebunId, kebunLabel: a.kebunLabel, scope: a.scope,
+        packageVersion: a.packageVersion, configId: a.configId, date: _date.text.trim(),
+        notes: _notes.text.trim(), answers: Map.of(a.answers), createdAt: a.createdAt,
+        evidence: List.of(a.evidence));
+  }
+
+  void _open(GapDraft d) {
+    final copy = GapDraft.fromJson(d.toJson())!;
+    setState(() {
+      _active = copy;
+      _date.text = copy.date; _notes.text = copy.notes;
+      _savedJson = _drafts.any((x) => x.id == d.id) ? jsonEncode(copy.toJson()) : '';
+      _message = '';
+    });
+  }
+
+  Future<void> _new() async {
+    final k = await showDialog<GapKebunContext>(context: context, builder: (c) => SimpleDialog(
+      title: const Text('Pilih kebun'),
+      children: [
+        for (final k in widget.kebun)
+          SimpleDialogOption(
+            key: Key('kebun-${k.id}'),
+            onPressed: () => Navigator.pop(c, k),
+            child: ListTile(contentPadding: EdgeInsets.zero, title: Text(k.label),
+                subtitle: Text('${k.hint}\n→ ${GapPackage.scopeLabels[gapScopeFor(k)]}')),
+          ),
+      ],
+    ));
+    if (k == null || !mounted) return;
+    final pkg = _pkg!;
+    _open(GapDraft(kebunId: k.id, kebunLabel: k.label, scope: gapScopeFor(k),
+        packageVersion: pkg.versionNo, configId: pkg.configId));
+  }
+
+  Future<bool> _confirmLeave() async {
+    if (!_dirty) return true;
+    final r = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Perubahan belum disimpan'),
+      content: const Text('Jawaban GAP yang belum disimpan akan hilang.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Buang perubahan')),
+      ],
+    ));
+    return r == true;
+  }
+
+  bool get _sent => _active != null && (widget.submit?.isSent(_active!.id) ?? false);
+
+  Future<void> _submitGap() async {
+    final svc = widget.submit, user = widget.user, pkg = _pkg;
+    if (svc == null || user == null || pkg == null || _active == null || _busy) return;
+    if (_dirty || !_drafts.any((x) => x.id == _active!.id)) {
+      setState(() => _message = 'Simpan draft dulu sebelum diajukan');
+      return;
+    }
+    final d = _active!;
+    final miss = gapMissing(d, pkg, today: widget.today);
+    if (miss.isNotEmpty) {
+      setState(() => _message = 'Belum bisa diajukan: ${miss.join(', ')}');
+      return;
+    }
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Ajukan GAP ke server?'),
+      content: Text('${d.kebunLabel} · ${d.answers.length} jawaban · ${d.evidence.length} evidence.\n'
+          'Skor akhir dihitung ulang server. Setelah terkirim draft tidak bisa diubah.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+        TextButton(key: const Key('gapConfirmSubmit'), onPressed: () => Navigator.pop(c, true), child: const Text('Ajukan')),
+      ],
+    ));
+    if (ok != true || !mounted) return;
+    setState(() { _busy = true; _message = 'Mengirim…'; });
+    try {
+      final up = await svc.uploadAll([for (final f in d.evidence) (d.id, f)], widget.evidenceStore,
+          progress: (a, n) { if (mounted) setState(() => _message = 'Upload evidence $a/$n…'); });
+      await svc.submit(id: d.id, kind: 'GAP', payload: gapPayload(d, pkg, up, user: user),
+          capturedAt: DateTime.now().toUtc().toIso8601String());
+      if (mounted) setState(() => _message = 'Terkirim · menunggu review');
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _message = e is ApiOffline
+            ? 'Belum terkirim: ${e.message}. Draft aman, coba lagi saat ada sinyal.'
+            : 'Belum terkirim: ${e.message}');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_sent) {
+      setState(() => _message = 'GAP ini sudah diajukan, tidak bisa diubah');
+      return;
+    }
+    final d = _snapshot();
+    final next = [for (final x in _drafts) if (x.id != d.id) x, d];
+    try {
+      await widget.store.write(_key, encodeGapDrafts(next));
+    } catch (e) {
+      setState(() => _message = 'Gagal menyimpan: $e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      // _active harus salinan: kalau objek yang sama dengan isi _drafts,
+      // mengubah jawaban setelah simpan ikut mengubah daftar tersimpan.
+      _drafts = next; _active = GapDraft.fromJson(d.toJson()); _savedJson = jsonEncode(d.toJson());
+      _message = 'Draft GAP tersimpan di perangkat';
+    });
+    widget.evidenceStore.prune(d.id, {for (final e in d.evidence) e.id}).catchError((_) {});
+  }
+
+  Future<void> _delete() async {
+    final d = _active!;
+    final saved = _drafts.any((x) => x.id == d.id);
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Hapus draft GAP?'),
+      content: Text('Penilaian ${d.kebunLabel}${d.evidence.isEmpty ? '' : ' beserta ${d.evidence.length} evidence'} '
+          'dihapus dari perangkat. Tidak bisa dibatalkan.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+        TextButton(key: const Key('gapConfirmDelete'), onPressed: () => Navigator.pop(c, true),
+            child: const Text('Hapus')),
+      ],
+    ));
+    if (ok != true || !mounted) return;
+    final next = [for (final x in _drafts) if (x.id != d.id) x];
+    try {
+      if (saved) await widget.store.write(_key, encodeGapDrafts(next));
+    } catch (e) {
+      if (mounted) setState(() => _message = 'Gagal menghapus: $e');
+      return;
+    }
+    widget.evidenceStore.removeOrphans({for (final x in next) x.id}).catchError((_) {});
+    if (!mounted) return;
+    setState(() { _drafts = next; _active = null; _savedJson = ''; });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Draft GAP dihapus')));
+  }
+
+  Future<void> _addEvidence({required bool camera}) async {
+    final d = _active!;
+    final room = gapEvMax - d.evidence.length;
+    if (_picking || room <= 0) return;
+    setState(() { _picking = true; _message = ''; });
+    final rejected = <String>[];
+    var added = 0;
+    try {
+      final picked = camera ? [?await widget.picker.camera()] : await widget.picker.files(max: room);
+      for (final p in picked) {
+        try {
+          final f = validateEvidence(rawName: p.name, bytes: p.bytes, existing: d.evidence,
+              source: camera ? 'camera' : 'file', maxFiles: gapEvMax, maxDokumentasi: gapEvMax);
+          await widget.evidenceStore.put(d.id, f, p.bytes);
+          d.evidence = [...d.evidence, f];
+          added++;
+        } on EvidenceRejected catch (e) {
+          rejected.add(e.message);
+        }
+      }
+    } catch (_) {
+      rejected.add(camera ? 'Kamera tidak bisa dibuka' : 'File tidak bisa dibuka');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _picking = false;
+          _message = [if (added > 0) '$added evidence ditambah · simpan draft supaya tersimpan', ...rejected]
+              .join('\n');
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) return Scaffold(appBar: AppBar(title: const Text('GAP')), body: Center(child: Text(_error!)));
+    if (_pkg == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    return PopScope(
+      canPop: _active == null,
+      onPopInvokedWithResult: (did, _) async {
+        if (did) return;
+        if (await _confirmLeave() && mounted) setState(() => _active = null);
+      },
+      child: _active == null ? _list() : _editor(),
+    );
+  }
+
+  Widget _list() {
+    final pkg = _pkg!;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Draft GAP')),
+      floatingActionButton: FloatingActionButton.extended(
+          key: const Key('gapNew'), onPressed: _new, icon: const Icon(Icons.add), label: const Text('GAP baru')),
+      body: withNetBanner(widget.submit?.api, ListView(padding: const EdgeInsets.all(16), children: [
+        Text('Paket GAP v${pkg.versionNo}${widget.user == null ? ' (contoh dari staging)' : ''} · '
+            '${pkg.scopes.map((k, v) => MapEntry(k, v.length)).entries.map((e) => '${e.key} ${e.value}').join(' · ')} parameter'),
+        const SizedBox(height: 8),
+        if (_drafts.isEmpty) const Text('Belum ada draft GAP.'),
+        for (final d in _drafts.reversed)
+          Card(child: ListTile(
+            key: Key('gapDraft-${d.id}'),
+            title: Text('${widget.submit?.isSent(d.id) ?? false ? '✓ ' : ''}${d.kebunLabel}'),
+            subtitle: Text('${GapPackage.scopeLabels[d.scope] ?? d.scope} · '
+                '${d.answers.length}/${pkg.paramsFor(d.scope).length} terisi · '
+                '${d.date.isEmpty ? 'tanpa tanggal' : d.date}'),
+            onTap: () => _open(d),
+          )),
+      ])),
+    );
+  }
+
+  Widget _editor() {
+    final pkg = _pkg!;
+    final d = _active!;
+    final params = pkg.paramsFor(d.scope);
+    final preview = gapCalc(pkg.formula, d.scope, params, d.scores(pkg));
+    final missing = gapMissing(_snapshot(), pkg, today: widget.today);
+    final byAspect = <String, List<GapParam>>{};
+    for (final p in params) { byAspect.putIfAbsent(p.aspectCode, () => []).add(p); }
+    final aspLabel = {for (final a in pkg.aspects) a.code: a.label};
+    return Scaffold(
+      appBar: AppBar(title: const Text('Penilaian GAP'), actions: [
+        IconButton(key: const Key('gapDelete'), tooltip: 'Hapus draft GAP',
+            icon: const Icon(Icons.delete_outline), onPressed: _delete),
+      ]),
+      bottomNavigationBar: SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_message.isNotEmpty) Text(_message, key: const Key('gapMessage')),
+          Row(children: [
+            Expanded(child: Text('Skor pratinjau ${fmtScore(preview.finalScore)} · '
+                '${preview.answered}/${preview.expected} terisi', key: const Key('gapScore'))),
+            if (_sent)
+              const Text('Sudah diajukan', key: Key('gapSent'))
+            else ...[
+              FilledButton(key: const Key('gapSave'), onPressed: _busy ? null : _save, child: const Text('Simpan')),
+              if (widget.submit != null) ...[
+                const SizedBox(width: 8),
+                FilledButton.tonal(key: const Key('gapSubmit'), onPressed: _busy ? null : _submitGap,
+                    child: const Text('Ajukan')),
+              ],
+            ],
+          ]),
+        ]),
+      )),
+      body: withNetBanner(widget.submit?.api, ListView(padding: const EdgeInsets.all(16), children: [
+        Text(d.kebunLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text('${GapPackage.scopeLabels[d.scope]} · ${params.length} parameter · GAP v${d.packageVersion}'),
+        const Text('Scope ditentukan otomatis dari stream & riwayat GAP kebun.',
+            style: TextStyle(fontSize: 12)),
+        TextFormField(key: const Key('gapDate'), controller: _date,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Tanggal penilaian * (YYYY-MM-DD)')),
+        TextFormField(key: const Key('gapNotes'), controller: _notes, minLines: 1, maxLines: 3,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Catatan')),
+        const SizedBox(height: 12),
+        for (final e in byAspect.entries)
+          Card(child: ExpansionTile(
+            key: Key('asp-${e.key}'),
+            title: Text('${e.key} · ${aspLabel[e.key] ?? ''}'),
+            subtitle: Text('${preview.perAspect[e.key]?.n ?? 0}/${e.value.length} terisi · '
+                'skor ${fmtScore(preview.perAspect[e.key]?.value)}'),
+            children: [for (final p in e.value) _param(d, p)],
+          )),
+        const SizedBox(height: 12),
+        Text('Evidence GAP (opsional) · ${d.evidence.length}/$gapEvMax',
+            key: const Key('gapEvHeader'), style: const TextStyle(fontWeight: FontWeight.bold)),
+        const Text('Foto kebun atau PDF, maks 5 MB per file.', style: TextStyle(fontSize: 12)),
+        for (final f in d.evidence)
+          ListTile(
+            key: Key('gapEv-${f.id}'), dense: true, contentPadding: EdgeInsets.zero,
+            leading: Icon(f.isImage ? Icons.image_outlined : Icons.picture_as_pdf_outlined),
+            title: Text(f.name, overflow: TextOverflow.ellipsis),
+            subtitle: Text(DocSlot.sizeLabel(f.sizeBytes)),
+            onTap: () => showEvidencePreview(context, f,
+                widget.evidenceStore.read(d.id, f).catchError((_) => null)),
+            trailing: IconButton(tooltip: 'Lepas ${f.name}', icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  d.evidence = d.evidence.where((e) => e.id != f.id).toList();
+                  _message = 'Evidence dilepas · simpan draft supaya tersimpan';
+                })),
+          ),
+        Wrap(spacing: 8, children: [
+          OutlinedButton.icon(key: const Key('gapEvCamera'),
+              onPressed: _picking || d.evidence.length >= gapEvMax ? null : () => _addEvidence(camera: true),
+              icon: const Icon(Icons.photo_camera_outlined), label: const Text('Foto')),
+          OutlinedButton.icon(key: const Key('gapEvFile'),
+              onPressed: _picking || d.evidence.length >= gapEvMax ? null : () => _addEvidence(camera: false),
+              icon: const Icon(Icons.attach_file), label: const Text('File')),
+        ]),
+        const SizedBox(height: 12),
+        Card(
+          key: const Key('gapReadiness'),
+          color: missing.isEmpty ? Colors.green.shade50 : Colors.orange.shade50,
+          child: Padding(padding: const EdgeInsets.all(12), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(missing.isEmpty ? 'Siap diajukan untuk review saat sync tersedia' : 'Belum siap diajukan',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              for (final m in missing) Text('· $m'),
+              if (preview.missingAspects.isNotEmpty)
+                Text('Aspek belum ada isian: ${preview.missingAspects.map((a) => aspLabel[a] ?? a).join(', ')} '
+                    '(tidak ikut dihitung)', style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 4),
+              const Text('Skor di HP hanya pratinjau. Reviewer memeriksa dan memfinalkan di NocoBase; '
+                  'server menghitung ulang.', style: TextStyle(fontSize: 12)),
+            ],
+          )),
+        ),
+        const SizedBox(height: 24),
+      ])),
+    );
+  }
+
+  Widget _param(GapDraft d, GapParam p) {
+    final sel = d.answers[p.id];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('${p.code} · ${p.label}', style: const TextStyle(fontWeight: FontWeight.w600))),
+          if (sel != null)
+            TextButton(key: Key('clear-${p.code}'),
+                onPressed: () => setState(() => d.answers.remove(p.id)), child: const Text('Kosongkan')),
+        ]),
+        RadioGroup<String>(
+          groupValue: sel,
+          onChanged: (v) => setState(() { if (v != null) d.answers[p.id] = v; }),
+          child: Column(children: [
+            for (final r in p.rubrics)
+              RadioListTile<String>(
+                key: Key('rb-${p.code}-${r.score}'),
+                value: r.id, dense: true, contentPadding: EdgeInsets.zero,
+                title: Text(r.label), secondary: Text('${r.score}'),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}

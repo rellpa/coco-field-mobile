@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Aplikasi lapangan akuisisi & GAP kakao">
+  <meta name="theme-color" content="#0F7B3E">
+  <!-- iOS: dipakai sebagai app lewat "Tambah ke Layar Utama" (wajib, keputusan owner 2026-11-04). -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="COCO">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <title>COCO</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html,body{margin:0;background:#fff}
+    /* Splash: hijau penuh + pod putih dari ikon (logo lama). */
+    #boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+      background:#0F7B3E;color:#fff;font:800 28px -apple-system,Roboto,sans-serif;letter-spacing:.14em}
+    #boot img{width:96px;height:96px;margin-bottom:10px}
+    #boot .ld{position:absolute;bottom:calc(72px + env(safe-area-inset-bottom));width:96px;height:3px;border-radius:2px;
+      background:rgba(255,255,255,.22);overflow:hidden}
+    #boot .ld i{display:block;width:35%;height:100%;background:#fff;border-radius:2px;animation:ld 1.2s ease-in-out infinite}
+    @keyframes ld{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+  </style>
+</head>
+<body>
+  <div id="boot"><img src="icons/splash_pod.png" alt=""><div>COCO</div><div class="ld"><i></i></div></div>
+  <script>
+    // Service worker COCO (sw.js, dibuat tool/build_web.sh): simpan semua file app agar bisa dibuka offline.
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    // Minta penyimpanan permanen supaya cache app + draft tidak dibersihkan browser.
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    // Ajakan pasang di layar utama ada di dalam app (login + beranda + Akun), lib/install_prompt*.dart.
+    window.addEventListener('flutter-first-frame', function(){ var b=document.getElementById('boot'); if(b) b.remove(); });
+  </script>
+  <script>
+    // Simpan event instal (Android Chrome) supaya tombol "Pasang di layar utama" bisa memanggilnya.
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__cocoInstallEvt = e; });
+    window.addEventListener('appinstalled', function () { window.__cocoInstallEvt = null; });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
