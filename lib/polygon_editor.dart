@@ -8,6 +8,8 @@ import 'package:latlong2/latlong.dart';
 import 'acquisition_rules.dart';
 import 'main.dart' show parsePolygonVertices, polygonNeedsReview;
 import 'form_kit.dart';
+import 'kebun_geo.dart' show KebunGeo, fmtM2, overlapLabel, polygonOverlaps;
+import 'kebun_map_page.dart' show KbCluster, KebunLayer;
 import 'theme.dart';
 import 'tile_cache.dart';
 
@@ -113,9 +115,12 @@ class PolygonEditorView extends StatefulWidget {
     this.location = const GeolocatorSource(),
     this.showTiles = true,
     this.footer,
+    this.neighbors = const [],
   });
   final String input;
   final ValueChanged<String> onChanged;
+  /// Boundary kebun lain (sinkron terakhir) untuk cek overlap.
+  final List<KebunGeo> neighbors;
   final LocationSource location;
   /// Tests disable network tiles.
   final bool showTiles;
@@ -131,8 +136,35 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
   late List<LatLng> _points = polygonInputToPoints(widget.input);
   /// Accuracy per point when it came from GPS (null = tapped on map).
   late List<double?> _accuracy = List.filled(_points.length, null, growable: true);
-  bool _locating = false;
+  bool _locating = false, _finding = false;
   String _message = '';
+  /// Lokasi HP terakhir (titik biru); bukan titik polygon.
+  GpsFix? _me;
+
+  @override
+  void initState() {
+    super.initState();
+    // Polygon baru: langsung zoom ke lokasi HP (tes mematikan tile → tidak otomatis).
+    if (_points.isEmpty && widget.showTiles) WidgetsBinding.instance.addPostFrameCallback((_) => _goMe());
+  }
+
+  /// Pindah ke lokasi HP saat ini (zoom 18) tanpa menambah titik.
+  Future<void> _goMe() async {
+    if (_finding || !mounted) return;
+    setState(() => _finding = true);
+    try {
+      final f = await widget.location.current();
+      if (!mounted) return;
+      setState(() => _me = f);
+      _map.move(LatLng(f.lat, f.lng), 18);
+    } on LocationUnavailable catch (e) {
+      if (mounted) setState(() => _message = e.message);
+    } catch (_) {
+      // peta belum siap: abaikan
+    } finally {
+      if (mounted) setState(() => _finding = false);
+    }
+  }
 
   @override
   void didUpdateWidget(covariant PolygonEditorView old) {
@@ -189,6 +221,7 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
       final fix = await widget.location.current();
       if (!mounted) return;
       final p = LatLng(fix.lat, fix.lng);
+      _me = fix;
       _add(p, fix.accuracyM);
       setState(() => _message = fix.accuracyM > gpsWarnAccuracyM
           ? 'Titik GPS ditambah · akurasi ±${fix.accuracyM.toStringAsFixed(0)} m (kurang akurat)'
@@ -202,21 +235,25 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
   }
 
   /// Live status for the current points (same rules as saving the draft).
-  ({String text, bool ok, double? ha, bool review}) get _status {
+  ({String text, bool ok, double? ha, bool review, String overlap, double overlapM2}) get _status {
     if (_points.length < 3) {
-      return (text: '${_points.length} titik · minimal 3 titik', ok: false, ha: null, review: false);
+      return (text: '${_points.length} titik · minimal 3 titik', ok: false, ha: null, review: false, overlap: '', overlapM2: 0.0);
     }
     try {
       final ring = parsePolygonVertices(pointsToPolygonInput(_points));
       final ha = ringAreaHa(ring);
-      if (ha <= 0) return (text: 'Luas terlalu kecil (0 ha)', ok: false, ha: null, review: false);
-      final review = polygonNeedsReview(ring);
+      if (ha <= 0) return (text: 'Luas terlalu kecil (0 ha)', ok: false, ha: null, review: false, overlap: '', overlapM2: 0.0);
+      final o = polygonOverlaps(ring, widget.neighbors);
+      final ov = overlapLabel(o, areaM2: ringAreaM2(ring));
+      final review = polygonNeedsReview(ring) || ov.isNotEmpty;
       final parts = ['${_points.length} titik', '${ha.toStringAsFixed(2)} ha'];
-      if (review) parts.add('garis berpotongan · perlu review');
+      if (polygonNeedsReview(ring)) parts.add('garis berpotongan · perlu review');
+      if (ov.isNotEmpty) parts.add('overlap dengan $ov · perlu review');
       if (ha > luasWarnHa) parts.add('luas > ${luasWarnHa.toStringAsFixed(0)} ha');
-      return (text: parts.join(' · '), ok: true, ha: ha, review: review);
+      return (text: parts.join(' · '), ok: true, ha: ha, review: review, overlap: ov,
+          overlapM2: o.fold<double>(0, (a, x) => a + x.m2));
     } on FormatException catch (e) {
-      return (text: e.message, ok: false, ha: null, review: false);
+      return (text: e.message, ok: false, ha: null, review: false, overlap: '', overlapM2: 0.0);
     }
   }
 
@@ -273,6 +310,16 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
     say(msg);
   }
 
+  void _zoomTo(KbCluster c) {
+    final pts = [
+      for (final k in c.members)
+        if (k.bounds != null) ...[LatLng(k.bounds!.$1, k.bounds!.$2), LatLng(k.bounds!.$3, k.bounds!.$4)],
+    ];
+    if (pts.length >= 2) {
+      _map.fitCamera(CameraFit.coordinates(coordinates: pts, padding: const EdgeInsets.all(60), maxZoom: 18));
+    }
+  }
+
   Widget _mapButton(String key, String tip, IconData icon, VoidCallback onTap) => Material(
         color: Colors.white, shape: const CircleBorder(), elevation: 2,
         child: IconButton(key: Key(key), tooltip: tip, icon: Icon(icon, color: KC.text), onPressed: onTap),
@@ -297,6 +344,18 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
             children: [
               if (widget.showTiles)
                 esriTileLayer(),
+              if (widget.neighbors.isNotEmpty)
+                KebunLayer(rows: widget.neighbors, onCluster: _zoomTo,
+                    onKebun: (k) => ScaffoldMessenger.maybeOf(context)
+                        ?.showSnackBar(SnackBar(content: Text('${k.code} · ${k.petani}')))),
+              if (_me != null)
+                MarkerLayer(markers: [
+                  Marker(point: LatLng(_me!.lat, _me!.lng), width: 18, height: 18, child: Container(
+                      key: const Key('editorMe'),
+                      decoration: BoxDecoration(color: const Color(0xFF2F80ED), shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 3),
+                          boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black38)]))),
+                ]),
               if (_points.length >= 3)
                 PolygonLayer(polygons: [
                   Polygon(
@@ -335,6 +394,8 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
             ],
           )),
           Positioned(right: 10, top: 10, child: Column(children: [
+            _mapButton('editorLocateMe', 'Ke lokasi saya', Icons.my_location, _goMe),
+            const SizedBox(height: 8),
             if (widget.showTiles)
               _mapButton('saveMapArea', 'Simpan peta area ini (offline)', Icons.download_for_offline_outlined,
                   _saveArea),
@@ -352,6 +413,8 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
               else Pill(_points.isEmpty ? 'belum ada titik' : need > 0 ? 'butuh $need titik lagi' : 'belum valid',
                   tone: PillTone.warn),
               if (status.review) const Pill('perlu review', tone: PillTone.warn),
+              if (status.overlapM2 > 0)
+                Pill('overlap ±${fmtM2(status.overlapM2)}', tone: PillTone.warn, key: const Key('overlapPill')),
               if (_weakGps > 0) Pill('$_weakGps titik GPS kurang akurat', tone: PillTone.warn, key: const Key('weakGps')),
             ]),
             // Teks status lengkap tetap ada (dibaca tes & pembaca layar).
@@ -382,6 +445,10 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
                   onPressed: _points.isEmpty ? null : _clear, child: const Text('Hapus')),
             ]),
             const SizedBox(height: 8),
+            if (widget.neighbors.isNotEmpty)
+              const Padding(padding: EdgeInsets.only(bottom: 4), child: Text(
+                  'Garis berwarna di peta = batas kebun lain. Hindari menimpa kebun tetangga.',
+                  style: TextStyle(fontSize: 12, color: KC.text2))),
             const Text('Berdiri di tiap sudut kebun lalu tekan Titik GPS, atau ketuk peta. '
                 'Tanpa sinyal peta bisa kosong kecuali area sudah disimpan (tombol unduh di peta). Titik GPS tetap tercatat.',
                 style: TextStyle(fontSize: 12, color: KC.text2)),

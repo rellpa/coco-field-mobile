@@ -285,13 +285,13 @@ void main() {
     expect(find.text('Terkirim'), findsOneWidget);
   });
 
-  testWidgets('PFF: kebun di luar stream tim tidak bisa dipilih; Development: LP/LT/VT + Pemanfaatan bisa diisi', (tester) async {
+  testWidgets('PFF: kebun di luar stream tim tetap bisa dipilih di HP (owner 2026-11-10); Development: LP/LT/VT + Pemanfaatan bisa diisi', (tester) async {
     final srv = _Srv()..team = [{'id': 'm', 'streamId': 's-dev'}];
     await _pump(tester, roles: const ['plant_ff'], srv: srv);
     await tester.tap(find.byKey(const Key('monevNew')));
     await tester.pumpAndSettle();
-    expect(tester.widget<ListTile>(find.byKey(const Key('monevKebun_kb-p'))).enabled, isFalse);
-    expect(find.textContaining('Di luar stream tim Anda'), findsOneWidget);
+    expect(tester.widget<ListTile>(find.byKey(const Key('monevKebun_kb-p'))).enabled, isTrue);
+    expect(find.textContaining('Di luar stream tim Anda'), findsNothing);
     expect(tester.widget<ListTile>(find.byKey(const Key('monevKebun_kb-d'))).enabled, isTrue);
     await tester.tap(find.byKey(const Key('monevKebun_kb-d')));
     await tester.pumpAndSettle();
@@ -361,9 +361,14 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('sigCanvas')));
     await tester.drag(find.byKey(const Key('sigCanvas')), const Offset(120, 30));
     await tester.pumpAndSettle();
+    // Encode PNG tanda tangan berjalan async sungguhan: tunggu sampai selesai (maks 10 dtk),
+    // bukan jeda tetap 300 ms (rawan gagal saat mesin sibuk).
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('sigDone')));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      for (var i = 0; i < 100 && find.byKey(const Key('monevVtSigOk')).evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await tester.pump();
+      }
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('monevVtSigOk')), findsOneWidget);
@@ -380,11 +385,11 @@ void main() {
     expect(find.text('Terkirim'), findsOneWidget);
   });
 
-  testWidgets('PFF tanpa tim: ditandai belum masuk tim', (tester) async {
+  testWidgets('PFF tanpa tim: tidak diblokir di HP', (tester) async {
     await _pump(tester, roles: const ['plant_ff']);
     await tester.tap(find.byKey(const Key('monevNew')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Anda belum masuk tim stream'), findsWidgets);
+    expect(find.textContaining('Anda belum masuk tim stream'), findsNothing);
   });
 
   testWidgets('peran lain: tidak ada tombol kunjungan baru; offline awal tetap tampil error state', (tester) async {

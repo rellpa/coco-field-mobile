@@ -1,4 +1,4 @@
-package com.example.cocoa_field_mobile
+package id.my.osrelmvp.coco
 
 import io.flutter.embedding.android.FlutterActivity
 

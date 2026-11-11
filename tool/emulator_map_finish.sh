@@ -1,7 +1,7 @@
 #!/bin/bash
 # Lanjutan smoke: dari editor (sudah 4 titik) -> Selesai -> Simpan -> reopen.
 export PATH=$HOME/Library/Android/sdk/platform-tools:$PATH
-PKG=com.example.cocoa_field_mobile
+PKG=id.my.osrelmvp.coco
 dumpx() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml; }
 tapdesc() {
   local B x1 y1 x2 y2

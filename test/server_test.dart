@@ -340,6 +340,9 @@ void main() {
       final payload = acquisitionPayload(d, cp, up, user: u);
       expect((payload['petani'] as Map)['dokumen'].single['upload'], 'LOCAL_ONLY');
       expect((payload['evidence'] as List).single['attachment_id'], 1);
+      expect((payload['kebun'] as Map).containsKey('overlap'), isFalse);
+      final ov = acquisitionPayload(d, cp, up, user: u, overlap: [{'kebun_id': 'k9', 'kode_kebun': 'KBN-9', 'm2': 120}]);
+      expect((ov['kebun'] as Map)['overlap'], [{'kebun_id': 'k9', 'kode_kebun': 'KBN-9', 'm2': 120}]);
 
       // Server menyimpan tapi respon hilang → retry harus jadi SENT tanpa dobel.
       s.dropAfterCreate = true;

@@ -53,6 +53,10 @@ bool monevStreamOk(String streamCurrent, String? team, bool limited) {
   return team == streamCurrent;
 }
 
+/// Owner 2026-11-10: di HP pembatasan stream tim dimatikan (bebas isi, diverifikasi
+/// coordinator). Server/web tetap memakai aturan doc 111. Set true untuk mengaktifkan lagi.
+const monevHpStreamGate = false;
+
 /// PFF/PFC tanpa SUP/AL dibatasi stream tim; Pemandu & External terbuka (doc 111 §4–5).
 bool monevLimited(List<String> roles) =>
     roles.any((r) => r == 'plant_fieldCoor' || r == 'plant_ff') &&

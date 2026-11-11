@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'app_update.dart' show checkUpdate, updateBaseUrl;
 import 'acquisition_rules.dart';
 import 'app_shell.dart';
 import 'calon_petani.dart';
@@ -12,6 +14,7 @@ import 'form_kit.dart';
 export 'home_page.dart' show HomePage;
 import 'lookups.dart';
 import 'polygon_editor.dart';
+import 'kebun_geo.dart' show KebunGeo, overlapJson, polygonOverlaps, readKebunGeo;
 import 'server.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -205,7 +208,11 @@ class CocoaFieldApp extends StatelessWidget {
     title: 'COCO',
     theme: kakaoTheme(),
     home: AppShell(store: platformDraftStore(), transport: transport ?? HttpApiTransport(apiBaseUrl),
-        mapSaver: saveEsriTile, mapReady: offlineTilesReady),
+        mapSaver: saveEsriTile, mapReady: offlineTilesReady,
+        // PWA update sendiri lewat service worker; cek APK hanya di Android & bila URL rilis diisi.
+        updateCheck: kIsWeb || updateBaseUrl.isEmpty
+            ? null
+            : () => checkUpdate(HttpApiTransport(updateBaseUrl, timeout: const Duration(seconds: 10)), base: updateBaseUrl)),
   );
 }
 
@@ -257,6 +264,8 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   List<EvidenceFile> _cpDocs = [];
   List<CalonPetani> _calon = [];
   bool _locating = false;
+  /// Boundary kebun lain dari sinkron terakhir (cek overlap).
+  List<KebunGeo> _neighbors = const [];
   /// Evidence di form (belum tentu tersimpan). File fisik sudah disalin.
   List<EvidenceFile> _evidence = [];
   /// ID draft di form; dibuat saat evidence pertama / simpan pertama.
@@ -309,6 +318,13 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
 
   Future<void> _load() async {
     final owner = widget.owner;
+    final u = widget.user;
+    if (u != null) {
+      try {
+        final (k, _) = await readKebunGeo(widget.store, u.id);
+        if (mounted) _neighbors = k;
+      } catch (_) { /* tanpa boundary: tetap bisa menggambar */ }
+    }
     try {
       _calon = decodeCalon(await widget.store.read('calon:$owner'));
       final value = await widget.store.read(owner);
@@ -481,7 +497,8 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       _activeIndex == null ? null : _drafts[_activeIndex!].areaHa;
 
   bool get _activeNeedsReview => _activeIndex != null &&
-      polygonNeedsReview(_drafts[_activeIndex!].polygon);
+      (polygonNeedsReview(_drafts[_activeIndex!].polygon) ||
+          polygonOverlaps(_drafts[_activeIndex!].polygon, _neighbors).isNotEmpty);
 
   bool get _hasUnsavedChanges {
     final saved = _activeIndex == null
@@ -645,7 +662,8 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
         if (mounted) setState(() => _message = 'Upload evidence $a/$n…');
       });
       await svc.submit(id: d.clientSubmissionId, kind: 'ACQUISITION',
-          payload: acquisitionPayload(d, cp, up, user: user), capturedAt: DateTime.now().toUtc().toIso8601String());
+          payload: acquisitionPayload(d, cp, up, user: user,
+              overlap: overlapJson(polygonOverlaps(d.polygon, _neighbors))), capturedAt: DateTime.now().toUtc().toIso8601String());
       if (mounted) setState(() => _message = 'Terkirim · menunggu review');
     } on ApiException catch (e) {
       if (mounted) {
@@ -1168,6 +1186,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     location: widget.location,
     showTiles: widget.mapTiles,
     onChanged: (t) => setState(() => _polygonInput.text = t),
+    neighbors: _neighbors,
     footer: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_activeArea != null) ...[
         const SizedBox(height: 6),

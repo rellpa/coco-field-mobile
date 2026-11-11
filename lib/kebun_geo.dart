@@ -169,6 +169,53 @@ Future<(List<KebunGeo>, String)> readKebunGeo(DraftStore store, int userId) asyn
   return (lng * math.pi / 180 * r * math.cos(lat0 * math.pi / 180), lat * math.pi / 180 * r);
 }
 
+/// Kebun lain yang overlap dengan [ring] ([lng, lat], owner 2026-11-09:
+/// overlap = peringatan + perlu review, tidak memblokir; sama dengan baseline import
+/// "Geometry overlaps existing Kebun" → Needs review). Luas overlap diperkirakan
+/// dengan sampling grid di irisan kotak; < [minM2] dianggap sekadar bersinggungan.
+List<({KebunGeo kebun, double m2})> polygonOverlaps(List<List<double>> ring, Iterable<KebunGeo> all,
+    {String excludeId = '', double minM2 = 10, int grid = 48}) {
+  if (ring.length < 3) return const [];
+  var s = 90.0, n = -90.0, w = 180.0, e = -180.0;
+  for (final p in ring) {
+    s = math.min(s, p[1]); n = math.max(n, p[1]); w = math.min(w, p[0]); e = math.max(e, p[0]);
+  }
+  final out = <({KebunGeo kebun, double m2})>[];
+  for (final k in all) {
+    final b = k.bounds;
+    if (k.id == excludeId || !k.hasPolygon || b == null) continue;
+    final ss = math.max(s, b.$1), ww = math.max(w, b.$2), nn = math.min(n, b.$3), ee = math.min(e, b.$4);
+    if (ss >= nn || ww >= ee) continue;
+    final a0 = _xy(ss, ww, ss), a1 = _xy(nn, ee, ss);
+    final cell = (a1.$1 - a0.$1).abs() * (a1.$2 - a0.$2).abs() / (grid * grid);
+    var hit = 0;
+    for (var i = 0; i < grid; i++) {
+      final lat = ss + (nn - ss) * (i + 0.5) / grid;
+      for (var j = 0; j < grid; j++) {
+        final lng = ww + (ee - ww) * (j + 0.5) / grid;
+        if (pointInRing(lat, lng, ring) && k.rings.any((r) => pointInRing(lat, lng, r))) hit++;
+      }
+    }
+    final m2 = hit * cell;
+    if (m2 >= minM2) out.add((kebun: k, m2: m2));
+  }
+  out.sort((a, b) => b.m2.compareTo(a.m2));
+  return out;
+}
+
+String fmtM2(double m2) => m2 >= 1000 ? '${(m2 / 10000).toStringAsFixed(2)} ha' : '${m2.round()} m²';
+
+/// Teks singkat, mis. "KBN-0012 ±120 m² (8%), KBN-0013 ±0.02 ha (1%)"; persen = bagian dari polygon
+/// yang sedang digambar ([areaM2]).
+String overlapLabel(List<({KebunGeo kebun, double m2})> o, {double? areaM2}) => [
+      for (final x in o) '${x.kebun.code.isEmpty ? 'kebun lain' : x.kebun.code} ±${fmtM2(x.m2)}'
+          '${areaM2 != null && areaM2 > 0 ? ' (${(x.m2 / areaM2 * 100).clamp(0, 100).round()}%)' : ''}'
+    ].join(', ');
+
+/// Bentuk payload `kebun.overlap` (diperiksa reviewer).
+List<Map<String, dynamic>> overlapJson(List<({KebunGeo kebun, double m2})> o) =>
+    [for (final x in o) {'kebun_id': x.kebun.id, 'kode_kebun': x.kebun.code, 'm2': x.m2.round()}];
+
 bool pointInRing(double lat, double lng, List<List<double>> ring) {
   var inside = false;
   for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {

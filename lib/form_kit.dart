@@ -11,6 +11,32 @@ import 'theme.dart';
 
 enum PillTone { neutral, ok, warn, bad, info }
 
+/// Alasan daftar kebun kosong di HP, sama untuk GAP & Kunjungan.
+/// (Daftar kebun tidak lagi dibatasi kampung akun; [kampungId] tidak dipakai.)
+(String, String) noKebunText(String kampungId) =>
+    ('Belum ada kebun di HP', 'Perbarui data dari beranda saat ada sinyal.');
+
+/// Tampilan kosong standar (Tugas saya / Kunjungan / GAP).
+class EmptyState extends StatelessWidget {
+  const EmptyState({super.key, required this.icon, required this.title, required this.body, this.action});
+  final IconData icon;
+  final String title, body;
+  final Widget? action;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(30, 40, 30, 30),
+    child: Column(children: [
+      Icon(icon, size: 44, color: const Color(0xFF9FD3B4)),
+      const SizedBox(height: 8),
+      Text(title, textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KC.text)),
+      const SizedBox(height: 6),
+      Text(body, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: KC.muted)),
+      if (action != null) ...[const SizedBox(height: 12), action!],
+    ]),
+  );
+}
+
 class Pill extends StatelessWidget {
   const Pill(this.text, {super.key, this.tone = PillTone.neutral, this.color});
   final String text;

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'app_update.dart';
 import 'dop.dart';
 import 'gap.dart';
 import 'gap_page.dart';
@@ -46,12 +47,14 @@ class BootstrapGapSource implements GapPackageSource {
 /// Akar app: login → unduh data kerja → menu. Sesi & data unduhan disimpan,
 /// jadi app tetap bisa dipakai offline setelah login pertama.
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.store, required this.transport, this.mapSaver, this.mapReady});
+  const AppShell({super.key, required this.store, required this.transport, this.mapSaver, this.mapReady, this.updateCheck});
   final DraftStore store;
   final ApiTransport transport;
   /// Penyimpan potongan peta untuk peta offline saat sinkron. Null = fitur mati (tes).
   final TileSaver? mapSaver;
   final bool Function()? mapReady;
+  /// Cek rilis APK baru (GitHub Releases). null = tidak dicek (web/test).
+  final Future<UpdateInfo?> Function()? updateCheck;
   @override
   State<AppShell> createState() => _AppShellState();
 }
@@ -71,6 +74,13 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _restore();
+    _checkUpdate();
+  }
+
+  Future<void> _checkUpdate() async {
+    final u = await widget.updateCheck?.call();
+    if (u == null || !mounted) return;
+    await showUpdateDialog(context, u);
   }
 
   Future<void> _restore() async {

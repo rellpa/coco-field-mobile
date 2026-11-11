@@ -1,7 +1,7 @@
 #!/bin/bash
 # Helper adb untuk smoke emulator. source file ini.
 export PATH=$HOME/Library/Android/sdk/platform-tools:$PATH
-PKG=com.example.cocoa_field_mobile
+PKG=id.my.osrelmvp.coco
 SHOTS=${TMPDIR:-/tmp}/cocoa_smoke; mkdir -p "$SHOTS"
 dumpx() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
 # bounds center node pertama yg attr (text|content-desc) PERSIS = $1 (atau regex $2=re)

@@ -217,6 +217,8 @@ const _filters = [
 class _HomePageState extends State<HomePage> {
   int _tab = 0;
   String _flt = 'all';
+  static const homePage = 10;
+  int _shown = homePage;
   final _q = TextEditingController();
   List<AcquisitionDraft> _acq = [];
   List<GapDraft> _gap = [];
@@ -228,7 +230,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _q.addListener(() => setState(() {}));
+    _q.addListener(() => setState(() => _shown = homePage));
     _load();
   }
 
@@ -367,11 +369,23 @@ class _HomePageState extends State<HomePage> {
         : 'Petugas';
   }
 
+  /// Tab: 0 Beranda · 1 Peta kebun (hanya akun login) · 2 Akun.
+  bool get _mapTab => widget.user != null && _tab == 1;
+
+  Widget _mapPage() {
+    final u = widget.user!;
+    return KebunMapPage(
+      key: ValueKey('map-${widget.data?.fetchedAt ?? ''}'),
+      store: widget.store, userId: u.id, kampungId: u.kampungId, embedded: true,
+      kampungNames: {for (final k in widget.data?.kampung ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['name'] ?? ''}'},
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = widget.user;
     return Scaffold(
-      appBar: AppBar(
+      appBar: _mapTab ? null : AppBar(
         titleSpacing: 16,
         toolbarHeight: _tab == 0 ? 66 : kToolbarHeight,
         title: _tab == 0
@@ -405,7 +419,7 @@ class _HomePageState extends State<HomePage> {
       body: withNetBanner(
         widget.api,
         busy: widget.syncing ? 'Memperbarui data & status…' : '',
-        _tab == 0 ? _home() : _akun(),
+        _tab == 0 ? _home() : _mapTab ? _mapPage() : _akun(),
       ),
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(
@@ -418,14 +432,21 @@ class _HomePageState extends State<HomePage> {
           elevation: 0,
           selectedIndex: _tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
               key: Key('navHome'),
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home, color: KC.green),
               label: 'Beranda',
             ),
-            NavigationDestination(
+            if (u != null)
+              const NavigationDestination(
+                key: Key('navPeta'),
+                icon: Icon(Icons.map_outlined),
+                selectedIcon: Icon(Icons.map, color: KC.green),
+                label: 'Peta kebun',
+              ),
+            const NavigationDestination(
               key: Key('navAkun'),
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person, color: KC.green),
@@ -582,19 +603,6 @@ class _HomePageState extends State<HomePage> {
     ]),
   );
 
-  /// Peta kebun (boundary + cluster, offline dari sinkron terakhir).
-  Widget _mapAction() => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-    child: Row(children: [
-      _actBtn(const Key('menuPetaKebun'), Icons.map_outlined, 'Peta kebun', 'Batas kebun & lokasi saya', true, () {
-        final u = widget.user;
-        if (u == null) return;
-        Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => KebunMapPage(store: widget.store, userId: u.id, kampungId: u.kampungId)));
-      }, gap: true),
-    ]),
-  );
-
   Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task}) async {
     final u = widget.user;
     if (u == null) return;
@@ -661,7 +669,10 @@ class _HomePageState extends State<HomePage> {
                       child: InkWell(
                         key: Key('stat-$k'),
                         borderRadius: BorderRadius.circular(12),
-                        onTap: () => setState(() => _flt = _flt == k ? 'all' : k),
+                        onTap: () => setState(() {
+                          _flt = _flt == k ? 'all' : k;
+                          _shown = homePage;
+                        }),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                           child: Column(
@@ -742,7 +753,10 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.only(right: 8),
                   child: GestureDetector(
                     key: Key('chip-$k'),
-                    onTap: () => setState(() => _flt = k),
+                    onTap: () => setState(() {
+                      _flt = k;
+                      _shown = homePage;
+                    }),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       alignment: Alignment.center,
@@ -994,7 +1008,6 @@ class _HomePageState extends State<HomePage> {
       if (widget.offlineMap != null) _mapStatus(widget.offlineMap!),
       _actions(),
       if (widget.user != null) _dopAction(),
-      if (widget.user != null) _mapAction(),
       if (_inst.kind != InstallKind.none && !_instHidden) _installCard(),
     ];
     if (_loading) {
@@ -1028,8 +1041,9 @@ class _HomePageState extends State<HomePage> {
     }
     final na = all.where((i) => _needAct(i.st)).length;
     final list = all.where(_match).toList();
+    final rest = list.length - _shown;
     final byDay = <String, List<HomeItem>>{};
-    for (final i in list) {
+    for (final i in list.take(_shown)) {
       (byDay[dayGroup(i.time, now)] ??= []).add(i);
     }
     final lbl = _filters.firstWhere((f) => f.$1 == _flt).$2;
@@ -1062,6 +1076,21 @@ class _HomePageState extends State<HomePage> {
               _secTitle(e.key, pad: const EdgeInsets.fromLTRB(18, 10, 18, 4)),
               _card([for (var k = 0; k < e.value.length; k++) _row(e.value[k], now, last: k == e.value.length - 1)]),
             ],
+            if (rest > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                child: OutlinedButton(
+                  key: const Key('homeMore'),
+                  onPressed: () => setState(() => _shown += homePage),
+                  child: Text('Tampilkan ${rest < homePage ? rest : homePage} lagi · sisa $rest'),
+                ),
+              ),
+            if (list.length > homePage)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Center(child: Text('${rest > 0 ? _shown : list.length} dari ${list.length} ditampilkan',
+                    style: const TextStyle(fontSize: 12, color: KC.muted))),
+              ),
             const SizedBox(height: 28),
           ],
         ),

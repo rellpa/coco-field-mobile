@@ -5,8 +5,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
+
+import 'acquisition_rules.dart' show ringAreaM2;
 
 import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
@@ -86,23 +90,53 @@ List<KbCluster> clusterKebun(List<(KebunGeo, Offset)> pts, {double gap = kbGapPx
 
 class KebunMapPage extends StatefulWidget {
   const KebunMapPage({super.key, required this.store, required this.userId, this.kampungId = '',
-      this.location = const GeolocatorSource(timeLimit: Duration(seconds: 20)), this.showTiles = true});
+      this.kampungNames = const {}, this.embedded = false,
+      this.location = const GeolocatorSource(timeLimit: Duration(seconds: 20)), this.showTiles = true,
+      this.openUrl = _launch});
   final DraftStore store;
   final int userId;
   final String kampungId;
+  /// id kampung → nama (dari data unduhan).
+  final Map<String, String> kampungNames;
+  /// Dipakai sebagai tab menu bawah (tanpa tombol kembali).
+  final bool embedded;
   final LocationSource location;
   final bool showTiles;
+  /// Buka link (Google Maps). Tes menggantinya.
+  final Future<bool> Function(Uri) openUrl;
   @override
   State<KebunMapPage> createState() => _KebunMapPageState();
 }
+
+Future<bool> _launch(Uri u) => launchUrl(u, mode: LaunchMode.externalApplication);
+
+/// Link Google Maps sama dengan web (B1a): `https://www.google.com/maps?q=lat,lng` (6 desimal).
+String mapsLink(double lat, double lng) => 'https://www.google.com/maps?q=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
+String mapsRouteLink(double lat, double lng) =>
+    'https://www.google.com/maps/dir/?api=1&destination=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
+
+/// Arah mata angin dari a ke b.
+String compassDir(double lat1, double lng1, double lat2, double lng2) {
+  const d2r = math.pi / 180;
+  final y = math.sin((lng2 - lng1) * d2r) * math.cos(lat2 * d2r);
+  final x = math.cos(lat1 * d2r) * math.sin(lat2 * d2r) - math.sin(lat1 * d2r) * math.cos(lat2 * d2r) * math.cos((lng2 - lng1) * d2r);
+  final b = (math.atan2(y, x) / d2r + 360) % 360;
+  const n = ['utara', 'timur laut', 'timur', 'tenggara', 'selatan', 'barat daya', 'barat', 'barat laut'];
+  return n[((b + 22.5) ~/ 45) % 8];
+}
+
+String fmtDist(double m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(m >= 10000 ? 0 : 1)} km' : '${m.round()} m';
+
+String streamLabel(String s) => s == 'UNKNOWN' || s.isEmpty || !streamColorHex.containsKey(s) ? 'Lainnya' : s[0] + s.substring(1).toLowerCase();
 
 class _KebunMapPageState extends State<KebunMapPage> {
   final _map = MapController();
   List<KebunGeo> _kebun = const [];
   String _at = '';
-  bool _loading = true, _locating = false;
+  bool _loading = true, _locating = false, _mine = false;
   GpsFix? _me;
   String _msg = '';
+  KebunGeo? _sel;
   final Set<String> _streams = {'DEVELOPMENT', 'PRESERVATION', 'REHABILITATION', 'UNKNOWN'};
 
   @override
@@ -114,10 +148,20 @@ class _KebunMapPageState extends State<KebunMapPage> {
   Future<void> _load() async {
     final (k, at) = await readKebunGeo(widget.store, widget.userId);
     if (!mounted) return;
-    setState(() { _kebun = k; _at = at; _loading = false; });
+    setState(() {
+      _kebun = k; _at = at; _loading = false;
+      _mine = widget.kampungId.isNotEmpty && k.any((x) => x.kampungId == widget.kampungId);
+    });
+    // Lokasi diam-diam untuk jarak/arah (peta tidak dipindah).
+    if (k.isNotEmpty) _locate(move: false);
   }
 
-  List<KebunGeo> get _shown => [for (final k in _kebun) if (_streams.contains(k.stream) || !streamColorHex.containsKey(k.stream) && _streams.contains('UNKNOWN')) k];
+  String _sk(KebunGeo k) => streamColorHex.containsKey(k.stream) ? k.stream : 'UNKNOWN';
+
+  List<KebunGeo> get _shown => [
+    for (final k in _kebun)
+      if (_streams.contains(_sk(k)) && (!_mine || k.kampungId == widget.kampungId)) k,
+  ];
 
   CameraFit? _initialFit() {
     final own = [for (final k in _kebun) if (widget.kampungId.isNotEmpty && k.kampungId == widget.kampungId) k];
@@ -128,16 +172,16 @@ class _KebunMapPageState extends State<KebunMapPage> {
     return pts.length >= 2 ? CameraFit.coordinates(coordinates: pts, padding: const EdgeInsets.all(40), maxZoom: 17) : null;
   }
 
-  Future<void> _locate() async {
+  Future<void> _locate({bool move = true}) async {
     if (_locating) return;
-    setState(() { _locating = true; _msg = 'Mencari lokasi…'; });
+    setState(() { _locating = true; if (move) _msg = 'Mencari lokasi…'; });
     try {
       final f = await widget.location.current();
       if (!mounted) return;
       setState(() { _me = f; _msg = 'Akurasi ±${f.accuracyM.round()} m${f.mocked ? ' · lokasi palsu terdeteksi' : ''}'; });
-      _map.move(LatLng(f.lat, f.lng), math.max(_map.camera.zoom, 17));
+      if (move) _map.move(LatLng(f.lat, f.lng), math.max(_map.camera.zoom, 17));
     } on LocationUnavailable catch (e) {
-      if (mounted) setState(() => _msg = e.message);
+      if (mounted && move) setState(() => _msg = e.message);
     } finally {
       if (mounted) setState(() => _locating = false);
     }
@@ -155,27 +199,139 @@ class _KebunMapPageState extends State<KebunMapPage> {
     return best;
   }
 
+  double? _dist(KebunGeo k) => _me == null ? null : distanceToKebun(_me!.lat, _me!.lng, k);
+
+  double? _ha(KebunGeo k) => k.hasPolygon ? k.rings.fold<double>(0, (a, r) => a + ringAreaM2(r)) / 10000 : null;
+
+  void _focus(KebunGeo k) {
+    final b = k.bounds;
+    if (b == null) return;
+    if (k.hasPolygon) {
+      _map.fitCamera(CameraFit.coordinates(coordinates: [LatLng(b.$1, b.$2), LatLng(b.$3, b.$4)],
+          padding: const EdgeInsets.all(70), maxZoom: 18));
+    } else {
+      _map.move(LatLng(b.$1, b.$2), 17);
+    }
+  }
+
+  void _say(String m) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
+
+  Future<void> _open(String url) async {
+    var ok = false;
+    try {
+      ok = await widget.openUrl(Uri.parse(url));
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && mounted) _say('Tidak bisa membuka Google Maps. Link disalin, tempel di browser.');
+    if (!ok) await Clipboard.setData(ClipboardData(text: url));
+  }
+
   void _info(KebunGeo k) {
-    final me = _me;
-    final d = me == null ? null : distanceToKebun(me.lat, me.lng, k);
-    showModalBottomSheet<void>(context: context, builder: (c) => SafeArea(child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-      child: Column(key: const Key('kebunInfo'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+    setState(() => _sel = k);
+    final c = k.center;
+    final d = _dist(k);
+    final ha = _ha(k);
+    final kp = widget.kampungNames[k.kampungId] ?? '';
+    final link = c == null ? '' : mapsLink(c.$1, c.$2);
+    Widget row(String l, String v, {Key? key}) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: 92, child: Text(l, style: const TextStyle(fontSize: 13, color: KC.text2))),
+        Expanded(child: Text(v.isEmpty ? '—' : v, key: key, style: const TextStyle(fontSize: 13.5, color: KC.text, fontWeight: FontWeight.w600))),
+      ]),
+    );
+    showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (c2) => SafeArea(child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      child: Column(key: const Key('kebunInfo'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Container(width: 12, height: 12, decoration: BoxDecoration(color: streamColor(k.stream), shape: BoxShape.circle)),
           const SizedBox(width: 8),
-          Text(k.code, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: KC.text)),
+          Expanded(child: Text(k.code, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: KC.text))),
+          Text(streamLabel(k.stream), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: streamColor(k.stream))),
         ]),
-        const SizedBox(height: 6),
-        if (k.petani.isNotEmpty) Text(k.petani, style: const TextStyle(fontSize: 14.5, color: KC.text)),
-        Text('Stream ${k.stream}${k.hasPolygon ? '' : ' · belum ada batas (titik saja)'}', style: const TextStyle(fontSize: 13, color: KC.text2)),
-        if (d != null) ...[
+        if (k.petani.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2),
+            child: Text(k.petani, style: const TextStyle(fontSize: 15, color: KC.text))),
+        if (d != null)
+          Container(
+            key: const Key('kebunDist'),
+            margin: const EdgeInsets.only(top: 10), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: d <= geoBaseTolM ? KC.greenSoft : const Color(0xFFEAF1F8), borderRadius: BorderRadius.circular(10)),
+            child: Text(d == 0 ? 'Anda di dalam kebun ini'
+                : '±${fmtDist(d)} dari Anda, arah ${compassDir(_me!.lat, _me!.lng, c!.$1, c.$2)}',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: d <= geoBaseTolM ? KC.green : KC.blue)),
+          ),
+        const SizedBox(height: 12),
+        row('Kampung', kp),
+        row('Luas', ha == null ? 'Belum ada batas (titik saja)' : '${ha.toStringAsFixed(2)} ha'),
+        if (c != null) row('Koordinat', '${c.$1.toStringAsFixed(6)}, ${c.$2.toStringAsFixed(6)}', key: const Key('kebunCoord')),
+        if (c != null) ...[
           const SizedBox(height: 6),
-          Text(d == 0 ? 'Anda di dalam kebun ini' : 'Jarak dari Anda ±${d.round()} m',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: d <= geoBaseTolM ? KC.green : KC.text2)),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(key: const Key('copyMapsLink'), icon: const Icon(Icons.copy, size: 18),
+                label: const Text('Salin link'), onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: link));
+                  _say('Link Google Maps disalin');
+                })),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(key: const Key('openMaps'), icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Google Maps'), onPressed: () => _open(link))),
+          ]),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(child: FilledButton.icon(key: const Key('routeMaps'), icon: const Icon(Icons.directions, size: 18),
+                label: const Text('Rute ke sini'), onPressed: () => _open(mapsRouteLink(c.$1, c.$2)))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(key: const Key('zoomKebun'), icon: const Icon(Icons.center_focus_strong, size: 18),
+                label: const Text('Lihat di peta'), onPressed: () { Navigator.pop(c2); _focus(k); })),
+          ]),
         ],
       ]),
-    )));
+    ))).whenComplete(() { if (mounted) setState(() => _sel = null); });
+  }
+
+  /// Daftar / cari kebun: urut jarak (bila lokasi ada) atau kode.
+  void _list() {
+    var q = '';
+    showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) {
+      final ql = q.trim().toLowerCase();
+      final rows = [
+        for (final k in _shown)
+          if (ql.isEmpty || k.code.toLowerCase().contains(ql) || k.petani.toLowerCase().contains(ql)
+              || (widget.kampungNames[k.kampungId] ?? '').toLowerCase().contains(ql)) k,
+      ];
+      final dist = {for (final k in rows) k.id: _dist(k)};
+      rows.sort((a, b) {
+        final da = dist[a.id], db = dist[b.id];
+        if (da != null && db != null) return da.compareTo(db);
+        return a.code.compareTo(b.code);
+      });
+      return SafeArea(child: SizedBox(height: MediaQuery.of(c).size.height * .8, child: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), child: TextField(
+          key: const Key('kebunQuery'), autofocus: false,
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari kode kebun, petani, kampung', isDense: true),
+          onChanged: (v) => set(() => q = v),
+        )),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Text(
+            '${rows.length} kebun${_me == null ? '' : ' · urut dari yang terdekat'}${_mine ? ' · kampung saya' : ''}',
+            style: const TextStyle(fontSize: 12, color: KC.text2))),
+        Expanded(child: ListView.separated(
+          key: const Key('kebunListView'),
+          itemCount: rows.length, separatorBuilder: (_, _) => const Divider(height: 1),
+          itemBuilder: (_, i) {
+            final k = rows[i], d = dist[k.id];
+            return ListTile(
+              key: Key('kebunRow_${k.id}'), dense: true,
+              leading: CircleAvatar(radius: 7, backgroundColor: streamColor(k.stream)),
+              title: Text(k.code, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text([k.petani, widget.kampungNames[k.kampungId] ?? ''].where((s) => s.isNotEmpty).join(' · ')),
+              trailing: d == null ? null : Text(d == 0 ? 'di sini' : fmtDist(d), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: KC.blue)),
+              onTap: () { Navigator.pop(c); _focus(k); _info(k); },
+            );
+          },
+        )),
+      ])));
+    }));
   }
 
   void _zoomTo(KbCluster c) {
@@ -188,14 +344,29 @@ class _KebunMapPageState extends State<KebunMapPage> {
     }
   }
 
+  Widget _fab(String key, String tip, Widget icon, VoidCallback onTap) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: FloatingActionButton.small(key: Key(key), heroTag: key, tooltip: tip, onPressed: onTap,
+        backgroundColor: Colors.white, foregroundColor: KC.green, child: icon),
+  );
+
   @override
   Widget build(BuildContext context) {
     final count = <String, int>{};
     for (final k in _kebun) {
-      count[streamColorHex.containsKey(k.stream) ? k.stream : 'UNKNOWN'] = (count[streamColorHex.containsKey(k.stream) ? k.stream : 'UNKNOWN'] ?? 0) + 1;
+      if (_mine && k.kampungId != widget.kampungId) continue;
+      count[_sk(k)] = (count[_sk(k)] ?? 0) + 1;
     }
+    final hasMine = widget.kampungId.isNotEmpty && _kebun.any((x) => x.kampungId == widget.kampungId);
     return Scaffold(
-      appBar: AppBar(title: const Text('Peta kebun')),
+      appBar: AppBar(
+        automaticallyImplyLeading: !widget.embedded,
+        title: const Text('Peta kebun'),
+        actions: [
+          if (_kebun.isNotEmpty)
+            IconButton(key: const Key('kebunSearch'), tooltip: 'Cari / daftar kebun', icon: const Icon(Icons.search), onPressed: _list),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _kebun.isEmpty
@@ -214,7 +385,12 @@ class _KebunMapPageState extends State<KebunMapPage> {
                   ),
                   children: [
                     if (widget.showTiles) esriTileLayer(),
-                    _KebunLayer(rows: _shown, onCluster: _zoomTo, onKebun: _info),
+                    KebunLayer(rows: _shown, onCluster: _zoomTo, onKebun: _info),
+                    if (_sel != null && _sel!.hasPolygon)
+                      PolylineLayer(polylines: [
+                        for (final r in _sel!.rings)
+                          Polyline(points: [for (final p in [...r, r.first]) LatLng(p[1], p[0])], color: Colors.white, strokeWidth: 4),
+                      ]),
                     if (_me != null) ...[
                       CircleLayer(circles: [
                         CircleMarker(point: LatLng(_me!.lat, _me!.lng), radius: _me!.accuracyM, useRadiusInMeter: true,
@@ -230,27 +406,45 @@ class _KebunMapPageState extends State<KebunMapPage> {
                     if (widget.showTiles) const SimpleAttributionWidget(source: Text('Esri World Imagery')),
                   ],
                 ),
-                Positioned(right: 10, top: 10, child: FloatingActionButton.small(
-                  key: const Key('locateMe'), heroTag: 'locateMe', onPressed: _locate,
-                  backgroundColor: Colors.white, foregroundColor: KC.green,
-                  child: _locating ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.my_location),
-                )),
+                Positioned(right: 10, top: 10, child: Column(children: [
+                  _fab('locateMe', 'Lokasi saya', _locating
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.my_location), _locate),
+                  _fab('kebunList', 'Daftar kebun', const Icon(Icons.format_list_bulleted), _list),
+                  _fab('fitAll', 'Tampilkan semua kebun', const Icon(Icons.zoom_out_map), () {
+                    final f = _initialFit();
+                    if (f != null) _map.fitCamera(f);
+                  }),
+                ])),
               ])),
               Material(color: Colors.white, child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                  Wrap(spacing: 6, runSpacing: 4, children: [
+                  SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+                    if (hasMine) Padding(padding: const EdgeInsets.only(right: 6), child: FilterChip(
+                      key: const Key('scopeMine'), label: Text(_mine ? 'Kampung saya' : 'Semua kampung'),
+                      avatar: Icon(_mine ? Icons.home_work_outlined : Icons.public, size: 16),
+                      selected: _mine, showCheckmark: false, visualDensity: VisualDensity.compact,
+                      backgroundColor: Colors.white, selectedColor: const Color(0xFFEAF1F8),
+                      labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _mine ? KC.blue : KC.text2),
+                      side: BorderSide(color: _mine ? KC.blue : KC.border2),
+                      onSelected: (v) => setState(() => _mine = v),
+                    )),
                     for (final s in ['DEVELOPMENT', 'PRESERVATION', 'REHABILITATION', 'UNKNOWN'])
                       if ((count[s] ?? 0) > 0)
-                        FilterChip(
+                        Padding(padding: const EdgeInsets.only(right: 6), child: FilterChip(
                           key: Key('stream_$s'),
                           avatar: CircleAvatar(backgroundColor: streamColor(s), radius: 6),
-                          label: Text('${s == 'UNKNOWN' ? 'Lainnya' : s[0] + s.substring(1).toLowerCase()} · ${count[s]}'),
+                          label: Text('${streamLabel(s)} · ${count[s]}'),
                           selected: _streams.contains(s), showCheckmark: false, visualDensity: VisualDensity.compact,
+                          // Warna stream (bukan hijau header): aktif = tint stream + garis stream, mati = putih abu.
+                          backgroundColor: Colors.white, selectedColor: streamColor(s).withAlpha(36),
+                          labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                              color: _streams.contains(s) ? KC.text : KC.muted),
+                          side: BorderSide(color: _streams.contains(s) ? streamColor(s) : KC.border2, width: 1.2),
                           onSelected: (v) => setState(() => v ? _streams.add(s) : _streams.remove(s)),
-                        ),
-                  ]),
+                        )),
+                  ])),
                   Text([if (_msg.isNotEmpty) _msg, if (_at.isNotEmpty) 'Data kebun per ${_at.length >= 16 ? _at.substring(0, 16).replaceFirst('T', ' ') : _at}'].join(' · '),
                       key: const Key('kebunMapStatus'), style: const TextStyle(fontSize: 12, color: KC.text2)),
                 ]),
@@ -260,9 +454,9 @@ class _KebunMapPageState extends State<KebunMapPage> {
   }
 }
 
-/// Layer kebun yang ikut berubah saat peta digeser/di-zoom.
-class _KebunLayer extends StatelessWidget {
-  const _KebunLayer({required this.rows, required this.onCluster, required this.onKebun});
+/// Layer kebun yang ikut berubah saat peta digeser/di-zoom (juga dipakai di peta form).
+class KebunLayer extends StatelessWidget {
+  const KebunLayer({super.key, required this.rows, required this.onCluster, required this.onKebun});
   final List<KebunGeo> rows;
   final ValueChanged<KbCluster> onCluster;
   final ValueChanged<KebunGeo> onKebun;

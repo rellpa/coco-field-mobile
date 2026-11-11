@@ -107,6 +107,27 @@ void main() {
     expect((await readKebunGeo(st, 7)).$1, isEmpty);
   });
 
+  test('overlap: kebun tetangga yang ditimpa disebut + luasnya; bersebelahan / jauh / dikecualikan tidak', () {
+    // Kotak baru digeser setengah ke timur → overlap ±separuh _sq (≈ 200 m x 100 m).
+    final half = [[_lng, _lat - _d], [_lng + 2 * _d, _lat - _d], [_lng + 2 * _d, _lat + _d], [_lng, _lat + _d], [_lng, _lat - _d]];
+    final o = polygonOverlaps(half, [_sq, _pt]);
+    expect(o.single.kebun.code, 'KBN-1');
+    final want = (_d * 111195) * (2 * _d * 111195 * 0.99929); // lebar x tinggi (cos 2.15°)
+    expect(o.single.m2, closeTo(want, want * 0.05));
+    expect(overlapLabel(o), 'KBN-1 ±${fmtM2(o.single.m2)}');
+    expect(overlapLabel(o, areaM2: o.single.m2 * 2), endsWith('(50%)'));
+    expect(overlapJson(o).single, {'kebun_id': 'k1', 'kode_kebun': 'KBN-1', 'm2': o.single.m2.round()});
+    // Berbatasan persis (sisi sama) → bukan overlap.
+    final side = [[_lng + _d, _lat - _d], [_lng + 3 * _d, _lat - _d], [_lng + 3 * _d, _lat + _d], [_lng + _d, _lat + _d], [_lng + _d, _lat - _d]];
+    expect(polygonOverlaps(side, [_sq]), isEmpty);
+    expect(polygonOverlaps(half, [_sq], excludeId: 'k1'), isEmpty);
+    final far = [for (final c in half) [c[0] + 0.01, c[1]]];
+    expect(polygonOverlaps(far, [_sq]), isEmpty);
+    // Kebun baru di dalam kebun lama (tanpa sisi berpotongan) tetap terdeteksi.
+    final inner = [[_lng - _d / 2, _lat - _d / 2], [_lng + _d / 2, _lat - _d / 2], [_lng + _d / 2, _lat + _d / 2], [_lng - _d / 2, _lat + _d / 2], [_lng - _d / 2, _lat - _d / 2]];
+    expect(polygonOverlaps(inner, [_sq]).single.kebun.id, 'k1');
+  });
+
   test('outerRings: Polygon, MultiPolygon, Feature, FeatureCollection', () {
     const ring = [[117.5, 2.15], [117.501, 2.15], [117.501, 2.151], [117.5, 2.15]];
     expect(outerRings({'type': 'Polygon', 'coordinates': [ring]}), hasLength(1));

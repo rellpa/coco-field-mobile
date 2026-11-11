@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'doc_slots.dart';
 import 'evidence.dart';
+import 'form_kit.dart' show EmptyState, noKebunText;
 import 'gap.dart';
 import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
@@ -125,18 +126,33 @@ class _GapPageState extends State<GapPage> {
   }
 
   Future<void> _new() async {
-    final k = await showDialog<GapKebunContext>(context: context, builder: (c) => SimpleDialog(
-      title: const Text('Pilih kebun'),
-      children: [
-        for (final k in widget.kebun)
-          SimpleDialogOption(
-            key: Key('kebun-${k.id}'),
-            onPressed: () => Navigator.pop(c, k),
-            child: ListTile(contentPadding: EdgeInsets.zero, title: Text(k.label),
-                subtitle: Text('${k.hint}\n→ ${GapPackage.scopeLabels[gapScopeFor(k)]}')),
-          ),
-      ],
-    ));
+    var q = '';
+    final k = await showDialog<GapKebunContext>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) {
+      final ql = q.trim().toLowerCase();
+      final rows = [for (final k in widget.kebun) if (ql.isEmpty || k.label.toLowerCase().contains(ql)) k];
+      return AlertDialog(
+        title: const Text('Pilih kebun'),
+        contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        content: SizedBox(width: double.maxFinite, height: MediaQuery.of(c).size.height * .6, child: Column(children: [
+          TextField(key: const Key('gapKebunSearch'), onChanged: (v) => set(() => q = v),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), isDense: true,
+                  hintText: 'Cari kode kebun / petani / kampung')),
+          const SizedBox(height: 6),
+          Expanded(child: rows.isEmpty
+              ? const Center(child: Text('Tidak ada kebun yang cocok.'))
+              : ListView(children: [
+                  for (final k in rows)
+                    ListTile(
+                      key: Key('kebun-${k.id}'), contentPadding: EdgeInsets.zero,
+                      onTap: () => Navigator.pop(c, k),
+                      title: Text(k.label),
+                      subtitle: Text('${k.hint}\n→ ${GapPackage.scopeLabels[gapScopeFor(k)]}'),
+                    ),
+                ])),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal'))],
+      );
+    }));
     if (k == null || !mounted) return;
     final pkg = _pkg!;
     _open(GapDraft(kebunId: k.id, kebunLabel: k.label, scope: gapScopeFor(k),
@@ -307,13 +323,19 @@ class _GapPageState extends State<GapPage> {
     final pkg = _pkg!;
     return Scaffold(
       appBar: AppBar(title: const Text('Draft GAP')),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: widget.user != null && widget.kebun.isEmpty ? null : FloatingActionButton.extended(
           key: const Key('gapNew'), onPressed: _new, icon: const Icon(Icons.add), label: const Text('GAP baru')),
       body: withNetBanner(widget.submit?.api, ListView(padding: const EdgeInsets.all(16), children: [
         Text('Paket GAP v${pkg.versionNo}${widget.user == null ? ' (contoh dari staging)' : ''} · '
-            '${pkg.scopes.map((k, v) => MapEntry(k, v.length)).entries.map((e) => '${e.key} ${e.value}').join(' · ')} parameter'),
+            '${pkg.scopes.map((k, v) => MapEntry(k, v.length)).entries.map((e) => '${e.key} ${e.value}').join(' · ')} parameter',
+            style: const TextStyle(fontSize: 12, color: KC.muted)),
         const SizedBox(height: 8),
-        if (_drafts.isEmpty) const Text('Belum ada draft GAP.'),
+        if (_drafts.isEmpty)
+          widget.user != null && widget.kebun.isEmpty
+              ? EmptyState(key: const Key('gapEmpty'), icon: Icons.fact_check_outlined,
+                  title: noKebunText(widget.user!.kampungId).$1, body: noKebunText(widget.user!.kampungId).$2)
+              : const EmptyState(key: Key('gapEmpty'), icon: Icons.fact_check_outlined,
+                  title: 'Belum ada draft GAP.', body: 'Ketuk "GAP baru", pilih kebun, lalu isi penilaian.'),
         for (final d in _drafts.reversed)
           Card(child: ListTile(
             key: Key('gapDraft-${d.id}'),

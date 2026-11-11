@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:coco/main.dart';
 import 'package:coco/polygon_editor.dart';
+import 'package:coco/kebun_geo.dart' show KebunGeo;
 
 import 'form_driver.dart';
 
@@ -70,6 +71,32 @@ void main() {
   testWidgets('garis berpotongan ditandai perlu review', (tester) async {
     await pumpEditor(tester, input: '117.0,2.0\n117.002,2.001\n117.002,2.0\n117.0,2.002');
     expect(statusText(tester), contains('perlu review'));
+  });
+
+  testWidgets('tombol ke lokasi saya: titik biru tampil, tidak menambah titik polygon', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PolygonEditorView(
+      input: '', onChanged: (_) {}, location: FakeLocation([const GpsFix(2.0, 117.0, 5)]), showTiles: false))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('editorMe')), findsNothing);
+    await tester.tap(find.byKey(const Key('editorLocateMe')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('editorMe')), findsOneWidget);
+    expect(statusText(tester), startsWith('0 titik'));
+  });
+
+  testWidgets('menimpa kebun lain: disebut kode kebunnya + perlu review, tetap valid', (tester) async {
+    const nb = KebunGeo(id: 'n1', code: 'KBN-0099', petani: 'Ani', stream: 'REHABILITATION', kampungId: '', rings: [
+      [[117.0005, 2.0], [117.002, 2.0], [117.002, 2.001], [117.0005, 2.001], [117.0005, 2.0]],
+    ]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PolygonEditorView(
+      input: '117.0,2.0\n117.001,2.0\n117.001,2.001\n117.0,2.001', onChanged: (_) {},
+      location: FakeLocation([]), showTiles: false, neighbors: const [nb]))));
+    await tester.pumpAndSettle();
+    expect(statusText(tester), allOf(startsWith('4 titik · 1.24 ha'), contains('overlap dengan KBN-0099 ±0.62 ha (50%) · perlu review')));
+    expect(find.byKey(const Key('overlapPill')), findsOneWidget);
+    expect(find.text('overlap ±0.62 ha'), findsOneWidget);
+    expect(find.textContaining('tumpang tindih'), findsNothing);
+    expect(find.text('perlu review'), findsOneWidget);
   });
 
   testWidgets('ketuk peta menambah titik, undo menghapus titik terakhir', (tester) async {

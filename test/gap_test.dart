@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:coco/evidence.dart';
 import 'package:coco/gap.dart';
 import 'package:coco/gap_page.dart';
+import 'package:coco/server.dart' show SessionUser;
 import 'package:coco/home_page.dart';
 import 'package:coco/main.dart';
 
@@ -176,6 +177,17 @@ void main() {
       expect(d.staleAnswers(pkg), [x.id]);
       expect(d.scores(pkg)[x.id], isNull);
     });
+  });
+
+  testWidgets('GAP tanpa kebun: tampilan kosong, tanpa tombol GAP baru', (tester) async {
+    for (final (kp, title) in [('', 'Belum ada kebun di HP'), ('kp-x', 'Belum ada kebun di HP')]) {
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: GapPage(owner: 'fx', store: MemStore(), packages: FilePkg(),
+          kebun: const [], user: SessionUser(id: 1, username: 'u', kampungId: kp), today: DateTime(2026, 11, 4))));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('gapEmpty')), findsOneWidget);
+      expect(find.text(title), findsOneWidget);
+      expect(find.byKey(const Key('gapNew')), findsNothing);
+    }
   });
 
   testWidgets('alur GAP: pilih kebun -> scope otomatis -> jawab -> simpan -> buka ulang', (tester) async {
@@ -360,5 +372,33 @@ void main() {
     expect(subStFromServer('APA_SAJA'), SubSt.review);
     expect(timeLabel(DateTime(2026, 11, 3, 7, 5), DateTime(2026, 11, 4)), 'Kemarin 07.05');
     expect(timeLabel(DateTime(2025, 1, 2), DateTime(2026, 11, 4)), '2 Jan 2025');
+  });
+  testWidgets('home: daftar per 10, tombol tampilkan lagi, reset saat cari', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    addTearDown(tester.view.reset);
+    final store = MemStore();
+    store.v['fx'] = jsonEncode({'drafts': [
+      for (var i = 0; i < 45; i++)
+        AcquisitionDraft(petani: 'Petani P${i.toString().padLeft(2, '0')}', savedAt: '2026-11-04T09:${(i % 60).toString().padLeft(2, '0')}:00').toJson(),
+    ], 'activeIndex': 0});
+    await tester.pumpWidget(MaterialApp(home: HomePage(owner: 'fx', store: store, now: DateTime(2026, 11, 4, 10))));
+    await tester.pumpAndSettle();
+    final more = find.byKey(const Key('homeMore'));
+    await tester.scrollUntilVisible(more, 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Tampilkan 10 lagi · sisa 35'), findsOneWidget);
+    expect(find.text('10 dari 45 ditampilkan'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(more, 300, scrollable: find.byType(Scrollable).first);
+    }
+    expect(find.text('Tampilkan 5 lagi · sisa 5'), findsOneWidget);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(more, findsNothing);
+    await tester.scrollUntilVisible(find.text('45 dari 45 ditampilkan'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(find.byType(TextField).first, 'Petani P');
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('10 dari 45 ditampilkan'), 300, scrollable: find.byType(Scrollable).first);
   });
 }

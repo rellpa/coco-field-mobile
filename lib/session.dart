@@ -65,23 +65,34 @@ Future<Map<String, dynamic>?> fetchGapPackage(NocoApi api) async {
   };
 }
 
-/// Kebun kampung user + riwayat GAP ringkas untuk auto-scope (B9 loadGapCtx).
+/// Semua kebun + riwayat GAP ringkas untuk auto-scope (B9 loadGapCtx).
+/// Owner 2026-11-10: di HP tidak dibatasi kampung akun (dulu filter kampungId) — FF bebas
+/// memilih kebun mana pun, verifikasi oleh coordinator. Kebun kampung akun tetap diurutkan duluan.
 Future<List<Map<String, dynamic>>> fetchKebun(NocoApi api, String kampungId) async {
-  if (kampungId.isEmpty) return [];
-  final kb = await api.listAll('kebun', filter: {'kampungId': {r'$eq': kampungId}},
-      fields: ['id', 'kode_kebun', 'kebun_label', 'stream_source'],
-      appends: ['petani', 'stream_current', 'stream_override'], maxRows: 500);
+  final kb = await api.listAll('kebun',
+      fields: ['id', 'kode_kebun', 'kebun_label', 'stream_source', 'kampungId'],
+      appends: ['petani', 'kampung', 'stream_current', 'stream_override'], maxRows: 5000);
+  kb.sort((a, b) {
+    final ma = a['kampungId'] == kampungId && kampungId.isNotEmpty ? 0 : 1;
+    final mb = b['kampungId'] == kampungId && kampungId.isNotEmpty ? 0 : 1;
+    return ma != mb ? ma - mb : '${a['kode_kebun'] ?? ''}'.compareTo('${b['kode_kebun'] ?? ''}');
+  });
   if (kb.isEmpty) return [];
   final ids = [for (final k in kb) k['id']];
-  final ga = await api.listAll('gap_assessment',
-      filter: {'kebunId': {r'$in': ids}, 'status': {r'$in': ['FINAL', 'SAVED']}},
-      fields: ['id', 'kebunId', 'scope_code', 'status'], maxRows: 5000);
+  // Dipecah per 40 id: WAF menolak URL filter $in yang panjang (403, terbaca "Tidak ada akses").
+  final ga = <Map<String, dynamic>>[];
+  for (var i = 0; i < ids.length; i += 40) {
+    ga.addAll(await api.listAll('gap_assessment',
+        filter: {'kebunId': {r'$in': ids.sublist(i, (i + 40).clamp(0, ids.length))}, 'status': {r'$in': ['FINAL', 'SAVED']}},
+        fields: ['id', 'kebunId', 'scope_code', 'status'], maxRows: 5000));
+  }
   return [
     for (final k in kb)
       {
         'id': k['id'],
         'label': [k['kode_kebun'] ?? k['kebun_label'] ?? 'Kebun',
-            if (k['petani'] is Map) (k['petani'] as Map)['nama_lengkap']].whereType<Object>().join(' · '),
+            if (k['petani'] is Map) (k['petani'] as Map)['nama_lengkap'],
+            if (k['kampung'] is Map) (k['kampung'] as Map)['name']].whereType<Object>().where((x) => '$x'.isNotEmpty).join(' · '),
         'stream': (k['stream_source'] == 'OVERRIDE' && k['stream_override'] is Map
                 ? (k['stream_override'] as Map)['stream_code']
                 : k['stream_current'] is Map ? (k['stream_current'] as Map)['stream_code'] : null) ?? 'UNKNOWN',
@@ -263,7 +274,8 @@ Map<String, dynamic> _evJson(EvidenceFile f, Map<String, dynamic>? att) => {
 };
 
 Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
-    Map<String, Map<String, dynamic>> uploaded, {required SessionUser user}) => {
+    Map<String, Map<String, dynamic>> uploaded, {required SessionUser user,
+    List<Map<String, dynamic>> overlap = const []}) => {
   'kind': 'ACQUISITION',
   'client_submission_id': d.clientSubmissionId,
   'petani': d.petaniMode == 'baru' && cp != null
@@ -277,6 +289,8 @@ Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
     'stream_candidate': d.streamCandidate().name,
     'polygon': {'type': 'Polygon', 'coordinates': [d.polygon]}, 'area_ha_hp': d.areaHa,
     'notes': d.notes, 'keterangan': d.keterangan,
+    // Overlap dengan kebun lain saat digambar di HP → perlu review (tidak memblokir).
+    if (overlap.isNotEmpty) 'overlap': overlap,
   },
   'evidence': [for (final f in d.evidence) _evJson(f, uploaded[f.id])],
   'submitted_by': {'id': user.id, 'username': user.username},

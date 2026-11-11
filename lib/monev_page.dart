@@ -50,6 +50,7 @@ class _MonevPageState extends State<MonevPage> {
   ExtMaster? _ext;
   String _err = '', _msg = '';
   bool _loading = true, _busy = false;
+  List<KebunGeo> _neighbors = const [];
 
   DateTime get _now => widget.now ?? DateTime.now();
   String get _today => monevToday(_now);
@@ -62,6 +63,9 @@ class _MonevPageState extends State<MonevPage> {
   }
 
   Future<void> _init() async {
+    try {
+      _neighbors = (await readKebunGeo(widget.store, widget.user.id)).$1;
+    } catch (_) { /* tanpa boundary kebun lain */ }
     try {
       final d = await _ms.read();
       final m = await _ms.readMaster();
@@ -82,7 +86,7 @@ class _MonevPageState extends State<MonevPage> {
     final m = _master;
     final why = k == null ? 'Kebun task ini belum ada di HP. Perbarui data di beranda saat ada sinyal.'
         : !_canMonev ? 'Peran Anda hanya bisa melihat Monev.'
-        : m != null && !monevStreamOk(k.streamCurrent, m.team, monevLimited(widget.user.roles))
+        : m != null && !monevStreamOk(k.streamCurrent, m.team, monevHpStreamGate && monevLimited(widget.user.roles))
         ? (m.team == null ? 'Anda belum masuk tim stream.' : 'Kebun task ini di luar stream tim Anda.') : '';
     if (why.isNotEmpty) {
       setState(() => _err = why);
@@ -237,7 +241,7 @@ class _MonevPageState extends State<MonevPage> {
     if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevForm(
       draft: d, kebun: k, master: _master, gap: widget.gap, today: _today, user: widget.user, ext: _ext, kx: kx, dev: dev,
-      location: widget.location, mapTiles: widget.mapTiles,
+      location: widget.location, mapTiles: widget.mapTiles, neighbors: _neighbors,
       picker: widget.picker, evidenceStore: widget.evidenceStore, onSave: _save,
       onSubmit: widget.submit == null ? null : _submit, onDelete: _delete,
     )));
@@ -291,10 +295,10 @@ class _MonevPageState extends State<MonevPage> {
     child: Column(children: [
       const Icon(Icons.agriculture_outlined, size: 44, color: Color(0xFF9FD3B4)),
       const SizedBox(height: 8),
-      Text(widget.kebun.isEmpty ? 'Belum ada kebun di HP' : 'Belum ada kunjungan',
+      Text(widget.kebun.isEmpty ? noKebunText(widget.user.kampungId).$1 : 'Belum ada kunjungan',
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KC.text)),
       const SizedBox(height: 6),
-      Text(widget.kebun.isEmpty ? 'Unduh data kampung dari beranda saat ada sinyal.'
+      Text(widget.kebun.isEmpty ? noKebunText(widget.user.kampungId).$2
           : 'Ketuk "Kunjungan baru" untuk mencatat Monev kebun.',
           textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: KC.muted)),
       if (_err.isNotEmpty && widget.api != null) ...[
@@ -357,11 +361,11 @@ class _KebunPickerState extends State<_KebunPicker> {
   String _q = '';
   @override
   Widget build(BuildContext context) {
-    final lim = monevLimited(widget.user.roles);
+    final lim = monevHpStreamGate && monevLimited(widget.user.roles);
     final list = [for (final k in widget.kebun) if (k.label.toLowerCase().contains(_q.toLowerCase())) k];
     return SheetFrame(title: 'Pilih kebun', child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextField(key: const Key('monevKebunSearch'), onChanged: (v) => setState(() => _q = v),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari kode kebun / petani')),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari kode kebun / petani / kampung')),
       const SizedBox(height: 8),
       if (list.isEmpty)
         const Padding(padding: EdgeInsets.all(20), child: Text('Tidak ada kebun yang cocok.', style: TextStyle(color: KC.muted)))
@@ -390,7 +394,9 @@ class MonevForm extends StatefulWidget {
   const MonevForm({super.key, required this.draft, required this.kebun, required this.master, required this.gap,
       required this.today, required this.user, required this.picker, required this.evidenceStore, required this.onSave,
       required this.onSubmit, required this.onDelete, this.ext, this.kx, this.dev, this.location = const GeolocatorSource(),
-      this.mapTiles = true});
+      this.mapTiles = true, this.neighbors = const []});
+  /// Boundary kebun lain (peta lubang tanam).
+  final List<KebunGeo> neighbors;
   /// Data LP/LT/VT kebun Development (P1d).
   final DevMeta? dev;
   final LocationSource location;
@@ -559,7 +565,8 @@ class _MonevFormState extends State<MonevForm> {
         if (d.activeSections.contains('dmp')) _dmp(e),
         if (d.activeSections.any(const ['lp', 'lt', 'vt'].contains))
           DevSections(draft: d, meta: widget.dev, today: widget.today, errs: e, ro: _ro, onChanged: _set, addFiles: _addDevFiles,
-              evidenceStore: widget.evidenceStore, location: widget.location, showTiles: widget.mapTiles),
+              evidenceStore: widget.evidenceStore, location: widget.location, showTiles: widget.mapTiles,
+              neighbors: widget.neighbors),
         if (d.activeSections.contains('util')) _util(e),
         _evidence(),
       ]),

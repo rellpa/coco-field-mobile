@@ -24,10 +24,13 @@ KebunGeo _k(String id, double lat, double lng, String s) => KebunGeo(id: id, cod
       [[lng - 0.0005, lat - 0.0005], [lng + 0.0005, lat - 0.0005], [lng + 0.0005, lat + 0.0005], [lng - 0.0005, lat + 0.0005]],
     ]);
 
+final opened = <Uri>[];
+
 Future<_Mem> _pump(WidgetTester tester, List<KebunGeo> k) async {
   final st = _Mem();
   if (k.isNotEmpty) await writeKebunGeo(st, 7, k, '2026-11-09T10:00:00');
-  await tester.pumpWidget(MaterialApp(home: KebunMapPage(store: st, userId: 7, kampungId: 'kp1', location: _Fix(), showTiles: false)));
+  await tester.pumpWidget(MaterialApp(home: KebunMapPage(store: st, userId: 7, kampungId: 'kp1', location: _Fix(), showTiles: false,
+      kampungNames: const {'kp1': 'Suaran'}, openUrl: (u) async { opened.add(u); return true; })));
   await tester.pumpAndSettle();
   return st;
 }
@@ -57,5 +60,38 @@ void main() {
     await tester.tap(find.byKey(const Key('stream_PRESERVATION')));
     await tester.pumpAndSettle();
     expect(find.text('KBN-1'), findsNothing);
+  });
+
+  test('link Google Maps sama format web', () {
+    expect(mapsLink(2.1, 117.5), 'https://www.google.com/maps?q=2.100000,117.500000');
+    expect(compassDir(2.0, 117.0, 2.01, 117.0), 'utara');
+    expect(compassDir(2.0, 117.0, 2.0, 116.99), 'barat');
+    expect(fmtDist(1530), '1.5 km');
+  });
+
+  testWidgets('daftar kebun urut jarak → info: jarak, arah, luas, koordinat, salin & buka Maps', (tester) async {
+    opened.clear();
+    await _pump(tester, [_k('1', 2.15, 117.5, 'PRESERVATION'), _k('2', 2.16, 117.5, 'DEVELOPMENT'), _k('3', 2.40, 117.9, 'REHABILITATION')]);
+    await tester.tap(find.byKey(const Key('kebunList')));
+    await tester.pumpAndSettle();
+    expect(find.text('3 kebun · urut dari yang terdekat · kampung saya'), findsOneWidget);
+    final y1 = tester.getTopLeft(find.byKey(const Key('kebunRow_1'))).dy, y2 = tester.getTopLeft(find.byKey(const Key('kebunRow_2'))).dy;
+    expect(y1 < y2, isTrue);
+    expect(find.text('di sini'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('kebunQuery')), 'P2');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('kebunRow_1')), findsNothing);
+    await tester.tap(find.byKey(const Key('kebunRow_2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('kebunInfo')), findsOneWidget);
+    expect(find.textContaining('dari Anda, arah utara'), findsOneWidget);
+    expect(find.text('Suaran'), findsOneWidget);
+    expect(find.text('2.160000, 117.500000'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('openMaps')));
+    await tester.pumpAndSettle();
+    expect(opened.single.toString(), 'https://www.google.com/maps?q=2.160000,117.500000');
+    await tester.tap(find.byKey(const Key('routeMaps')));
+    await tester.pumpAndSettle();
+    expect(opened.last.queryParameters['destination'], '2.160000,117.500000');
   });
 }

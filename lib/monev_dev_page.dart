@@ -8,6 +8,8 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import 'doc_slots.dart';
 import 'evidence.dart';
 import 'form_kit.dart';
+import 'kebun_geo.dart' show KebunGeo;
+import 'kebun_map_page.dart' show KebunLayer;
 import 'monev.dart';
 import 'monev_dev.dart';
 import 'polygon_editor.dart' show GeolocatorSource, LocationSource, LocationUnavailable;
@@ -19,7 +21,7 @@ import 'tile_cache.dart';
 class DevSections extends StatefulWidget {
   const DevSections({super.key, required this.draft, required this.meta, required this.today, required this.errs, required this.ro,
       required this.onChanged, required this.addFiles, required this.evidenceStore, this.location = const GeolocatorSource(),
-      this.showTiles = true});
+      this.showTiles = true, this.neighbors = const []});
   final MonevDraft draft;
   final DevMeta? meta;
   final String today;
@@ -32,6 +34,8 @@ class DevSections extends StatefulWidget {
   final EvidenceStore evidenceStore;
   final LocationSource location;
   final bool showTiles;
+  /// Boundary kebun lain (sinkron terakhir), digambar + cluster di peta lubang tanam.
+  final List<KebunGeo> neighbors;
   @override
   State<DevSections> createState() => _DevSectionsState();
 }
@@ -272,6 +276,9 @@ class _DevSectionsState extends State<DevSections> {
       children: [
         if (widget.showTiles)
           esriTileLayer(),
+        if (widget.neighbors.isNotEmpty)
+          KebunLayer(rows: [for (final k in widget.neighbors) if (k.id != d.kebunId) k],
+              onCluster: (_) {}, onKebun: (_) {}),
         if (poly.isNotEmpty)
           PolygonLayer(polygons: [for (final p in poly) Polygon(points: p, color: const Color(0x3317BA5E), borderColor: const Color(0xff17BA5E), borderStrokeWidth: 2)]),
         MarkerLayer(markers: [

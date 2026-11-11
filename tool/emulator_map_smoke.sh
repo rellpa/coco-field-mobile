@@ -1,7 +1,7 @@
 #!/bin/bash
 # Emulator smoke: buka editor peta, ambil 4 titik GPS (geo fix palsu), Selesai, simpan.
 export PATH=$HOME/Library/Android/sdk/platform-tools:$PATH
-PKG=com.example.cocoa_field_mobile
+PKG=id.my.osrelmvp.coco
 OUT=${TMPDIR:-/tmp}/cocoa_smoke; mkdir -p "$OUT"
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$OUT/ui.xml"; }
 # tap first node whose text/content-desc contains $1
