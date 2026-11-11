@@ -343,6 +343,11 @@ void main() {
       expect((payload['kebun'] as Map).containsKey('overlap'), isFalse);
       final ov = acquisitionPayload(d, cp, up, user: u, overlap: [{'kebun_id': 'k9', 'kode_kebun': 'KBN-9', 'm2': 120}]);
       expect((ov['kebun'] as Map)['overlap'], [{'kebun_id': 'k9', 'kode_kebun': 'KBN-9', 'm2': 120}]);
+      expect(payload.containsKey('geo_check'), isFalse, reason: 'draft tanpa lokasi');
+      final g = {'status': 'ON_SITE', 'lat': 2.2, 'lng': 117.6, 'acc_m': 5, 'at': 'x', 'n': 1};
+      final dg = AcquisitionDraft.fromJson({...d.toJson(), 'geo': g});
+      expect(dg.geo, g);
+      expect(acquisitionPayload(dg, cp, up, user: u)['geo_check'], g);
 
       // Server menyimpan tapi respon hilang → retry harus jadi SENT tanpa dobel.
       s.dropAfterCreate = true;
@@ -564,12 +569,12 @@ void main() {
       await tester.tap(find.byKey(const Key('gapSubmit')));
       await tester.pumpAndSettle();
       expect(find.text('Simpan draft dulu sebelum diajukan'), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('gapDate')), '2026-11-04');
+      // tanggal default = hari ini
       final pkg = GapPackage.fromJson(gapFixture);
       final first = pkg.paramsFor('PRES_CONT').first;
-      await tester.tap(find.byKey(Key('asp-${first.aspectCode}')));
+      await tester.tap(find.byKey(Key('gapAsp_${first.aspectCode}')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key('rb-${first.code}-${first.rubrics.last.score}')));
+      await tester.tap(find.byKey(Key('gapRb_${first.code}_${first.rubrics.last.score}')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('gapSave')));
       await tester.pumpAndSettle();

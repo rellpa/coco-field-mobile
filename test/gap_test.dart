@@ -204,17 +204,18 @@ void main() {
     expect(find.textContaining('→ GAP continuation Preservation'), findsOneWidget);
     await tester.tap(find.byKey(const Key('kebun-fx-kb-pres1')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('GAP continuation Preservation · 23 parameter'), findsOneWidget);
+    expect(find.textContaining('GAP continuation Preservation · GAP v'), findsOneWidget);
+    expect(find.textContaining('0/23 terisi'), findsWidgets);
     expect(find.text('Belum siap diajukan'), findsOneWidget);
 
     final first = pkg.paramsFor('PRES_CONT').first;
-    await tester.tap(find.byKey(Key('asp-${first.aspectCode}')));
+    await tester.tap(find.byKey(Key('gapAsp_${first.aspectCode}')));
     await tester.pumpAndSettle();
     final top = first.rubrics.reduce((a, b) => a.score >= b.score ? a : b);
-    await tester.tap(find.byKey(Key('rb-${first.code}-${top.score}')));
+    await tester.tap(find.byKey(Key('gapRb_${first.code}_${top.score}')));
     await tester.pumpAndSettle();
-    expect(find.text('Skor pratinjau ${fmtScore(top.score.toDouble())} · 1/23 terisi'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('gapDate')), '2026-11-04');
+    expect(find.textContaining('Pratinjau skor ${fmtScore(top.score.toDouble())} · 1/23 terisi'), findsOneWidget);
+    // tanggal default = hari ini
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('gapReadiness')), 300,
         scrollable: find.byType(Scrollable).first);
@@ -224,9 +225,9 @@ void main() {
     expect(find.text('Draft GAP tersimpan di perangkat'), findsOneWidget);
 
     // kosongkan jawaban -> dirty -> back minta konfirmasi
-    await tester.ensureVisible(find.byKey(Key('clear-${first.code}')));
+    await tester.ensureVisible(find.byKey(Key('gapClear_${first.code}')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('clear-${first.code}')));
+    await tester.tap(find.byKey(Key('gapClear_${first.code}')));
     await tester.pumpAndSettle();
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
     await nav.maybePop();
@@ -245,7 +246,7 @@ void main() {
     expect(saved.answers, {first.id: top.id});
     await tester.tap(find.byKey(Key('gapDraft-${saved.id}')));
     await tester.pumpAndSettle();
-    expect(find.text('Skor pratinjau ${fmtScore(top.score.toDouble())} · 1/23 terisi'), findsOneWidget);
+    expect(find.textContaining('Pratinjau skor ${fmtScore(top.score.toDouble())} · 1/23 terisi'), findsOneWidget);
   });
 
   testWidgets('evidence GAP: tambah, batas 5, preview, simpan, hapus draft', (tester) async {
@@ -289,7 +290,6 @@ void main() {
 
     await tester.tap(find.byTooltip('Lepas g5.jpg'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('gapDate')), '2026-11-03');
     await tester.tap(find.byKey(const Key('gapSave')));
     await tester.pumpAndSettle();
     final saved = decodeGapDrafts(store.v['gap:fx']).single;
@@ -400,5 +400,23 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'Petani P');
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('10 dari 45 ditampilkan'), 300, scrollable: find.byType(Scrollable).first);
+  });
+
+  testWidgets('dari Peta kebun: langsung draft baru kebun itu (tanggal hari ini), buka lagi = draft yang sama', (tester) async {
+    final store = MemStore();
+    Future<void> pump() async {
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: GapPage(owner: 'fx', store: store, packages: FilePkg(),
+          today: DateTime(2026, 11, 4), kebunId: 'fx-kb-dev')));
+      await tester.pumpAndSettle();
+    }
+    await pump();
+    expect(find.byKey(const Key('gapGap')), findsOneWidget);
+    expect(find.text('2026-11-04'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('gapSave')));
+    await tester.pumpAndSettle();
+    await pump();
+    expect(find.byKey(const Key('gapGap')), findsOneWidget);
+    final raw = await store.read('gap_drafts_fx') ?? await store.read(store.v.keys.firstWhere((k) => k.contains('gap')));
+    expect(RegExp('"kebunId":"fx-kb-dev"').allMatches(raw!).length, 1, reason: 'tidak dobel');
   });
 }

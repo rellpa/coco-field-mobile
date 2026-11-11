@@ -14,7 +14,7 @@ import 'form_kit.dart';
 export 'home_page.dart' show HomePage;
 import 'lookups.dart';
 import 'polygon_editor.dart';
-import 'kebun_geo.dart' show KebunGeo, overlapJson, polygonOverlaps, readKebunGeo;
+import 'kebun_geo.dart' show KebunGeo, evaluateGeo, geoLabel, mergeGeo, overlapJson, polygonOverlaps, readKebunGeo;
 import 'server.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -93,8 +93,11 @@ class AcquisitionDraft {
     this.clientSubmissionId = '', this.evidence = const [],
     this.petaniId = '', this.kampungId = '', this.jenisId = '',
     this.notes = '', this.keterangan = '',
-    this.petaniMode = 'sidx', this.calonPetaniId = '', this.savedAt = '',
+    this.petaniMode = 'sidx', this.calonPetaniId = '', this.savedAt = '', this.geo,
   });
+  /// Lokasi pengisi saat simpan (validasi kehadiran, owner 2026-11-11), dinilai
+  /// terhadap polygon draft ini; dikirim sebagai `geo_check` (kebun_geo.dart).
+  final Map<String, dynamic>? geo;
   /// Waktu simpan terakhir (ISO). Draft lama: kosong.
   final String savedAt;
   /// `sidx` = petani terdaftar (lookup); `baru` = calon petani (draft
@@ -148,6 +151,7 @@ class AcquisitionDraft {
       notes: _str(json['notes']), keterangan: _str(json['keterangan']),
       petaniMode: json['petaniMode'] == 'baru' ? 'baru' : 'sidx',
       calonPetaniId: _str(json['calonPetaniId']), savedAt: _str(json['savedAt']),
+      geo: json['geo'] is Map ? (json['geo'] as Map).cast<String, dynamic>() : null,
       evidence: json['evidence'] is List
           ? [
               for (final e in json['evidence'] as List)
@@ -167,6 +171,7 @@ class AcquisitionDraft {
     'polygon': polygon, 'polygonInput': polygonInput,
     'clientSubmissionId': clientSubmissionId, 'savedAt': savedAt,
     'evidence': [for (final e in evidence) e.toJson()],
+    'geo': ?geo,
   };
 
   TanamResult tanam([DateTime? today]) => parseTanam(tahun, today: today);
@@ -223,8 +228,10 @@ class AcquisitionDraftPage extends StatefulWidget {
     this.picker = const PlatformEvidencePicker(),
     this.evidenceStore = const AppDirEvidenceStore(),
     this.lookups = const FixtureLookups(),
-    this.submit, this.user, this.openIndex, this.startNew = false,
+    this.submit, this.user, this.openIndex, this.startNew = false, this.startHere = false,
   });
+  /// Dari Peta kebun "Ajukan kebun baru di lokasi ini": draft baru + saran kampung dari GPS.
+  final bool startHere;
   /// Dari beranda: buka draft ke-[openIndex], atau mulai draft baru.
   final int? openIndex;
   final bool startNew;
@@ -346,9 +353,13 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
         if (_activeIndex != null) _showDraft(_drafts[_activeIndex!]);
       }
       final oi = widget.openIndex;
-      if (widget.startNew) {
+      if (widget.startNew || widget.startHere) {
         _activeIndex = null;
         _showDraft(const AcquisitionDraft());
+        if (widget.startHere) {
+          _message = 'Draft baru di lokasi Anda · belum disimpan';
+          WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _suggestKampung(petani: false); });
+        }
       } else if (oi != null && oi >= 0 && oi < _drafts.length) {
         _activeIndex = oi;
         _showDraft(_drafts[oi]);
@@ -706,6 +717,26 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     setState(() { _petani.text = it.label; _petaniId = it.id; _petaniMode = 'sidx'; });
   }
 
+  /// GPS saat simpan → `geo_check` (status relatif ke polygon draft; tanpa polygon = NO_BOUNDARY).
+  Future<Map<String, dynamic>> _captureHere(List<List<double>> polygon) async {
+    GpsFix? fix;
+    var err = '';
+    try {
+      fix = await widget.location.current();
+    } on LocationUnavailable catch (e) {
+      err = e.message;
+    } catch (_) {
+      err = 'Lokasi tidak didapat';
+    }
+    final t = polygon.length >= 4
+        ? [KebunGeo(id: '', code: 'kebun baru', petani: '', stream: '', kampungId: '', rings: [polygon])]
+        : const <KebunGeo>[];
+    return evaluateGeo(fix: fix, err: err, targets: t, now: DateTime.now());
+  }
+
+  static String _geoText(Map<String, dynamic>? g) =>
+      g?['status'] == 'NO_BOUNDARY' ? 'Lokasi Anda tercatat' : geoLabel(g).text.replaceFirst('kebun', 'polygon kebun');
+
   Future<void> _save() async {
     if (_saving || _loading) return;
     if (_activeSent) {
@@ -729,7 +760,16 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       if (_cpId.isEmpty) _cpId = newClientSubmissionId();
       calon = _formCalon;
     }
+    // Lokasi pengisi (tidak memblokir): dinilai terhadap polygon draft ini.
+    final prevGeo = _activeIndex == null ? null : _drafts[_activeIndex!].geo;
+    var geo = prevGeo;
+    if (widget.user != null) {
+      setState(() { _saving = true; _message = 'Menyimpan & mengecek lokasi…'; });
+      geo = mergeGeo(prevGeo, await _captureHere(polygon));
+      if (!mounted || widget.owner != owner) return;
+    }
     final draft = AcquisitionDraft(
+      geo: geo,
       petani: calon?.nama ?? (_petaniMode == 'baru' ? '' : _petani.text), kampung: _kampung.text,
       petaniMode: _petaniMode, calonPetaniId: calon?.id ?? '',
       tahun: _tahun.text, jenis: _jenis.text,
@@ -777,9 +817,9 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
             else if (polygonNeedsReview(polygon)) 'polygon perlu review',
             if (tanamError != null) 'tahun tanam: $tanamError',
           ];
-          _message = notes.isEmpty
+          _message = '${notes.isEmpty
               ? 'Draft tersimpan di perangkat'
-              : 'Draft tersimpan di perangkat · ${notes.join(' · ')}';
+              : 'Draft tersimpan di perangkat · ${notes.join(' · ')}'}${geo == null ? '' : '\n${_geoText(geo)}'}';
         });
       }
     } catch (_) {

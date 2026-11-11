@@ -5,14 +5,17 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'doc_slots.dart';
 import 'evidence.dart';
-import 'form_kit.dart' show EmptyState, noKebunText;
+import 'form_kit.dart' show EmptyState, FieldLabel, FormCard, KDateField, noKebunText;
 import 'gap.dart';
+import 'gap_view.dart';
 import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
 import 'polygon_editor.dart' show LocationSource;
 import 'server.dart';
 import 'session.dart';
 import 'theme.dart';
+
+export 'gap_view.dart' show fmtScore;
 
 /// Sumber paket GAP. Kelak: unduhan server setelah login.
 abstract class GapPackageSource {
@@ -38,14 +41,15 @@ const fixtureGapKebun = [
       hint: 'Rehabilitation'),
 ];
 
-String fmtScore(double? v) => v == null ? '—' : v.toStringAsFixed(2);
 
 class GapPage extends StatefulWidget {
   const GapPage({super.key, required this.owner, required this.store,
       this.packages = const AssetGapPackageSource(), this.kebun = fixtureGapKebun, this.today,
       this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_gap'), this.submit, this.user, this.openId,
-      this.location});
+      this.location, this.kebunId});
+  /// Dari Peta kebun: buka draft GAP kebun ini yang belum diajukan, atau buat baru.
+  final String? kebunId;
   /// GPS untuk cek lokasi vs batas kebun saat simpan (hanya akun login).
   final LocationSource? location;
   /// Dari beranda: langsung buka draft GAP dengan id ini.
@@ -91,7 +95,20 @@ class _GapPageState extends State<GapPage> {
       if (!mounted) return;
       setState(() { _pkg = pkg; _drafts = decodeGapDrafts(raw); });
       final o = _drafts.where((d) => d.id == widget.openId).firstOrNull;
-      if (o != null) _open(o);
+      if (o != null) {
+        _open(o);
+      } else if (widget.kebunId != null) {
+        final kid = widget.kebunId!;
+        final ex = _drafts.reversed.where((d) => d.kebunId == kid && !(widget.submit?.isSent(d.id) ?? false)).firstOrNull;
+        final k = widget.kebun.where((k) => k.id == kid).firstOrNull;
+        if (ex != null) {
+          _open(ex);
+        } else if (k != null) {
+          _startFor(k);
+        } else {
+          setState(() => _message = 'Kebun ini belum ada di data GAP HP. Perbarui data di beranda.');
+        }
+      }
       // Baca sukses → buang folder evidence GAP yang tidak dirujuk draft mana pun.
       widget.evidenceStore.removeOrphans({for (final d in _drafts) d.id}).catchError((_) {});
     } catch (e) {
@@ -154,9 +171,14 @@ class _GapPageState extends State<GapPage> {
       );
     }));
     if (k == null || !mounted) return;
+    _startFor(k);
+  }
+
+  /// Draft GAP baru untuk kebun [k], tanggal default hari ini.
+  void _startFor(GapKebunContext k) {
     final pkg = _pkg!;
     _open(GapDraft(kebunId: k.id, kebunLabel: k.label, scope: gapScopeFor(k),
-        packageVersion: pkg.versionNo, configId: pkg.configId));
+        packageVersion: pkg.versionNo, configId: pkg.configId, date: _ymd(widget.today ?? DateTime.now())));
   }
 
   Future<bool> _confirmLeave() async {
@@ -352,130 +374,102 @@ class _GapPageState extends State<GapPage> {
   Widget _editor() {
     final pkg = _pkg!;
     final d = _active!;
-    final params = pkg.paramsFor(d.scope);
-    final preview = gapCalc(pkg.formula, d.scope, params, d.scores(pkg));
     final missing = gapMissing(_snapshot(), pkg, today: widget.today);
-    final byAspect = <String, List<GapParam>>{};
-    for (final p in params) { byAspect.putIfAbsent(p.aspectCode, () => []).add(p); }
-    final aspLabel = {for (final a in pkg.aspects) a.code: a.label};
+    final ro = _sent;
+    final today = _ymd(widget.today ?? DateTime.now());
+    Widget note(String t, {bool ok = false, Key? key}) => Container(
+      key: key, width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(14, 10, 14, 0), padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: ok ? KC.greenSoft : KC.warnSoft, borderRadius: BorderRadius.circular(12)),
+      child: Text(t, style: const TextStyle(fontSize: 13, color: KC.text)),
+    );
     return Scaffold(
-      appBar: AppBar(title: const Text('Penilaian GAP'), actions: [
+      appBar: AppBar(title: Text(d.kebunLabel, overflow: TextOverflow.ellipsis), actions: [
         IconButton(key: const Key('gapDelete'), tooltip: 'Hapus draft GAP',
             icon: const Icon(Icons.delete_outline), onPressed: _delete),
       ]),
       bottomNavigationBar: SafeArea(child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (_message.isNotEmpty) Text(_message, key: const Key('gapMessage')),
-          Row(children: [
-            Expanded(child: Text('Skor pratinjau ${fmtScore(preview.finalScore)} · '
-                '${preview.answered}/${preview.expected} terisi', key: const Key('gapScore'))),
-            if (_sent)
-              const Text('Sudah diajukan', key: Key('gapSent'))
-            else ...[
-              FilledButton(key: const Key('gapSave'), onPressed: _busy ? null : _save, child: const Text('Simpan')),
+          if (_message.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6),
+              child: Text(_message, key: const Key('gapMessage'))),
+          if (_sent)
+            const Text('Sudah diajukan', key: Key('gapSent'))
+          else
+            Row(children: [
+              Expanded(child: OutlinedButton(key: const Key('gapSave'), onPressed: _busy ? null : _save,
+                  child: const Text('Simpan draft'))),
               if (widget.submit != null) ...[
-                const SizedBox(width: 8),
-                FilledButton.tonal(key: const Key('gapSubmit'), onPressed: _busy ? null : _submitGap,
-                    child: const Text('Ajukan')),
+                const SizedBox(width: 10),
+                Expanded(child: FilledButton(key: const Key('gapSubmit'), onPressed: _busy ? null : _submitGap,
+                    child: const Text('Ajukan'))),
               ],
-            ],
-          ]),
+            ]),
         ]),
       )),
-      body: withNetBanner(widget.submit?.api, ListView(padding: const EdgeInsets.all(16), children: [
-        Text(d.kebunLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        Text('${GapPackage.scopeLabels[d.scope]} · ${params.length} parameter · GAP v${d.packageVersion}'),
-        const Text('Scope ditentukan otomatis dari stream & riwayat GAP kebun.',
-            style: TextStyle(fontSize: 12)),
-        TextFormField(key: const Key('gapDate'), controller: _date,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'Tanggal penilaian * (YYYY-MM-DD)')),
-        TextFormField(key: const Key('gapNotes'), controller: _notes, minLines: 1, maxLines: 3,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'Catatan')),
-        const SizedBox(height: 12),
-        for (final e in byAspect.entries)
-          Card(child: ExpansionTile(
-            key: Key('asp-${e.key}'),
-            title: Text('${e.key} · ${aspLabel[e.key] ?? ''}'),
-            subtitle: Text('${preview.perAspect[e.key]?.n ?? 0}/${e.value.length} terisi · '
-                'skor ${fmtScore(preview.perAspect[e.key]?.value)}'),
-            children: [for (final p in e.value) _param(d, p)],
-          )),
-        const SizedBox(height: 12),
-        Text('Evidence GAP (opsional) · ${d.evidence.length}/$gapEvMax',
-            key: const Key('gapEvHeader'), style: const TextStyle(fontWeight: FontWeight.bold)),
-        const Text('Foto kebun atau PDF, maks 5 MB per file.', style: TextStyle(fontSize: 12)),
-        for (final f in d.evidence)
-          ListTile(
-            key: Key('gapEv-${f.id}'), dense: true, contentPadding: EdgeInsets.zero,
-            leading: Icon(f.isImage ? Icons.image_outlined : Icons.picture_as_pdf_outlined),
-            title: Text(f.name, overflow: TextOverflow.ellipsis),
-            subtitle: Text(DocSlot.sizeLabel(f.sizeBytes)),
-            onTap: () => showEvidencePreview(context, f,
-                widget.evidenceStore.read(d.id, f).catchError((_) => null)),
-            trailing: IconButton(tooltip: 'Lepas ${f.name}', icon: const Icon(Icons.close),
-                onPressed: () => setState(() {
-                  d.evidence = d.evidence.where((e) => e.id != f.id).toList();
-                  _message = 'Evidence dilepas · simpan draft supaya tersimpan';
-                })),
-          ),
-        Wrap(spacing: 8, children: [
-          OutlinedButton.icon(key: const Key('gapEvCamera'),
-              onPressed: _picking || d.evidence.length >= gapEvMax ? null : () => _addEvidence(camera: true),
-              icon: const Icon(Icons.photo_camera_outlined), label: const Text('Foto')),
-          OutlinedButton.icon(key: const Key('gapEvFile'),
-              onPressed: _picking || d.evidence.length >= gapEvMax ? null : () => _addEvidence(camera: false),
-              icon: const Icon(Icons.attach_file), label: const Text('File')),
-        ]),
-        const SizedBox(height: 12),
-        Card(
-          key: const Key('gapReadiness'),
-          color: missing.isEmpty ? Colors.green.shade50 : Colors.orange.shade50,
-          child: Padding(padding: const EdgeInsets.all(12), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(missing.isEmpty ? 'Siap diajukan untuk review saat sync tersedia' : 'Belum siap diajukan',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              for (final m in missing) Text('· $m'),
-              if (preview.missingAspects.isNotEmpty)
-                Text('Aspek belum ada isian: ${preview.missingAspects.map((a) => aspLabel[a] ?? a).join(', ')} '
-                    '(tidak ikut dihitung)', style: const TextStyle(fontSize: 12)),
-              const SizedBox(height: 4),
-              const Text('Skor di HP hanya pratinjau. Reviewer memeriksa dan memfinalkan di NocoBase; '
-                  'server menghitung ulang.', style: TextStyle(fontSize: 12)),
-            ],
-          )),
+      body: withNetBanner(widget.submit?.api, ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        if (d.geo != null) note(geoLabel(d.geo).text, ok: geoLabel(d.geo).ok, key: const Key('gapGeo')),
+        FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${GapPackage.scopeLabels[d.scope]} · ${d.kebunLabel}', style: const TextStyle(fontSize: 12.5, color: KC.text2)),
+          const SizedBox(height: 10),
+          const FieldLabel('Tanggal penilaian', required: true),
+          KDateField(key: const Key('gapDate'), value: _date.text, last: today, enabled: !ro,
+              onChanged: (v) => setState(() => _date.text = v)),
+          const SizedBox(height: 12),
+        ])),
+        GapAssessmentCard(
+          keyPrefix: 'gap', pkg: pkg, scope: d.scope, version: d.packageVersion, answers: d.answers, ro: ro,
+          onSet: (pid, rid) => setState(() { if (rid == null) { d.answers.remove(pid); } else { d.answers[pid] = rid; } }),
+          footer: [
+            const FieldLabel('Catatan GAP', optional: true),
+            TextFormField(key: const Key('gapNotes'), controller: _notes, enabled: !ro, minLines: 1, maxLines: 3,
+                onChanged: (_) => setState(() {})),
+          ],
         ),
-        const SizedBox(height: 24),
+        FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Evidence GAP (opsional) · ${d.evidence.length}/$gapEvMax',
+              key: const Key('gapEvHeader'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KC.text)),
+          const Text('Foto kebun atau PDF, maks 5 MB per file.', style: TextStyle(fontSize: 12, color: KC.muted)),
+          for (final f in d.evidence)
+            ListTile(
+              key: Key('gapEv-${f.id}'), dense: true, contentPadding: EdgeInsets.zero,
+              leading: Icon(f.isImage ? Icons.image_outlined : Icons.picture_as_pdf_outlined),
+              title: Text(f.name, overflow: TextOverflow.ellipsis),
+              subtitle: Text(DocSlot.sizeLabel(f.sizeBytes)),
+              onTap: () => showEvidencePreview(context, f,
+                  widget.evidenceStore.read(d.id, f).catchError((_) => null)),
+              trailing: ro ? null : IconButton(tooltip: 'Lepas ${f.name}', icon: const Icon(Icons.close),
+                  onPressed: () => setState(() {
+                    d.evidence = d.evidence.where((e) => e.id != f.id).toList();
+                    _message = 'Evidence dilepas · simpan draft supaya tersimpan';
+                  })),
+            ),
+          if (!ro)
+            Wrap(spacing: 8, children: [
+              OutlinedButton.icon(key: const Key('gapEvCamera'),
+                  onPressed: _picking || d.evidence.length >= gapEvMax ? null : () => _addEvidence(camera: true),
+                  icon: const Icon(Icons.photo_camera_outlined), label: const Text('Foto')),
+              OutlinedButton.icon(key: const Key('gapEvFile'),
+                  onPressed: _picking || d.evidence.length >= gapEvMax ? null : () => _addEvidence(camera: false),
+                  icon: const Icon(Icons.attach_file), label: const Text('File')),
+            ]),
+          const SizedBox(height: 12),
+        ])),
+        Container(
+          key: const Key('gapReadiness'),
+          margin: const EdgeInsets.fromLTRB(14, 12, 14, 0), padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: missing.isEmpty ? KC.greenSoft : KC.warnSoft, borderRadius: BorderRadius.circular(12)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(missing.isEmpty ? 'Siap diajukan untuk review saat sync tersedia' : 'Belum siap diajukan',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            for (final m in missing) Text('· $m'),
+            const SizedBox(height: 4),
+            const Text('Reviewer memeriksa dan memfinalkan di NocoBase.', style: TextStyle(fontSize: 12)),
+          ]),
+        ),
       ])),
     );
   }
-
-  Widget _param(GapDraft d, GapParam p) {
-    final sel = d.answers[p.id];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text('${p.code} · ${p.label}', style: const TextStyle(fontWeight: FontWeight.w600))),
-          if (sel != null)
-            TextButton(key: Key('clear-${p.code}'),
-                onPressed: () => setState(() => d.answers.remove(p.id)), child: const Text('Kosongkan')),
-        ]),
-        RadioGroup<String>(
-          groupValue: sel,
-          onChanged: (v) => setState(() { if (v != null) d.answers[p.id] = v; }),
-          child: Column(children: [
-            for (final r in p.rubrics)
-              RadioListTile<String>(
-                key: Key('rb-${p.code}-${r.score}'),
-                value: r.id, dense: true, contentPadding: EdgeInsets.zero,
-                title: Text(r.label), secondary: Text('${r.score}'),
-              ),
-          ]),
-        ),
-      ]),
-    );
-  }
 }
+
+String _ymd(DateTime t) => '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';

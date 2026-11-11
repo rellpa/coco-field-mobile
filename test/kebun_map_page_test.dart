@@ -26,11 +26,15 @@ KebunGeo _k(String id, double lat, double lng, String s) => KebunGeo(id: id, cod
 
 final opened = <Uri>[];
 
-Future<_Mem> _pump(WidgetTester tester, List<KebunGeo> k) async {
+final worked = <String>[];
+
+Future<_Mem> _pump(WidgetTester tester, List<KebunGeo> k, {bool work = false}) async {
   final st = _Mem();
   if (k.isNotEmpty) await writeKebunGeo(st, 7, k, '2026-11-09T10:00:00');
   await tester.pumpWidget(MaterialApp(home: KebunMapPage(store: st, userId: 7, kampungId: 'kp1', location: _Fix(), showTiles: false,
-      kampungNames: const {'kp1': 'Suaran'}, openUrl: (u) async { opened.add(u); return true; })));
+      kampungNames: const {'kp1': 'Suaran'}, openUrl: (u) async { opened.add(u); return true; },
+      onWork: work ? (k, a) async => worked.add('${k.id}:$a') : null,
+      onNewHere: work ? () async => worked.add('new') : null)));
   await tester.pumpAndSettle();
   return st;
 }
@@ -93,5 +97,51 @@ void main() {
     await tester.tap(find.byKey(const Key('routeMaps')));
     await tester.pumpAndSettle();
     expect(opened.last.queryParameters['destination'], '2.160000,117.500000');
+  });
+
+  testWidgets('farm-centric: kebun → kerjakan monev/gap/tugas; jauh = peringatan; ajukan kebun baru di sini', (tester) async {
+    worked.clear();
+    await _pump(tester, [_k('1', 2.15, 117.5, 'PRESERVATION'), _k('2', 2.16, 117.5, 'DEVELOPMENT')], work: true);
+    // tanpa onWork (tes lain): bagian kerjakan tidak ada; di sini ada
+    await tester.tap(find.byKey(const Key('kebunList')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('kebunRow_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kerjakan di kebun ini'), findsOneWidget);
+    expect(find.byKey(const Key('kebunFar')), findsNothing); // di dalam kebun
+    await tester.ensureVisible(find.byKey(const Key('workMonev')));
+    await tester.tap(find.byKey(const Key('workMonev')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('kebunInfo')), findsNothing);
+    // kebun 2 (±1 km): tetap bisa, dengan peringatan
+    await tester.tap(find.byKey(const Key('kebunList')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('kebunRow_2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('kebunFar')), findsOneWidget);
+    expect(find.textContaining('lokasi dicatat untuk validasi'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('workGap')));
+    await tester.tap(find.byKey(const Key('workGap')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('kebunList')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('kebunRow_2')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('workDop')));
+    await tester.tap(find.byKey(const Key('workDop')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('newKebunHere')));
+    await tester.pumpAndSettle();
+    expect(worked, ['1:monev', '2:gap', '2:dop', 'new']);
+  });
+
+  testWidgets('tanpa onWork: tidak ada bagian kerjakan / tombol kebun baru', (tester) async {
+    await _pump(tester, [_k('1', 2.15, 117.5, 'PRESERVATION')]);
+    expect(find.byKey(const Key('newKebunHere')), findsNothing);
+    await tester.tap(find.byKey(const Key('kebunList')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('kebunRow_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kerjakan di kebun ini'), findsNothing);
   });
 }

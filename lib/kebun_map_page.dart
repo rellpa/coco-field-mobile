@@ -92,7 +92,13 @@ class KebunMapPage extends StatefulWidget {
   const KebunMapPage({super.key, required this.store, required this.userId, this.kampungId = '',
       this.kampungNames = const {}, this.embedded = false,
       this.location = const GeolocatorSource(timeLimit: Duration(seconds: 20)), this.showTiles = true,
-      this.openUrl = _launch});
+      this.openUrl = _launch, this.onWork, this.onNewHere, this.canGap = true});
+  /// Farm-centric (owner 2026-11-11): isi form dari kebun yang dipilih di peta.
+  /// [action] = `monev` | `gap` | `dop`. null = bagian "Kerjakan" disembunyikan.
+  final Future<void> Function(KebunGeo k, String action)? onWork;
+  /// "Ajukan kebun baru di lokasi ini" (draft akuisisi baru).
+  final Future<void> Function()? onNewHere;
+  final bool canGap;
   final DraftStore store;
   final int userId;
   final String kampungId;
@@ -153,8 +159,11 @@ class _KebunMapPageState extends State<KebunMapPage> {
       _mine = widget.kampungId.isNotEmpty && k.any((x) => x.kampungId == widget.kampungId);
     });
     // Lokasi diam-diam untuk jarak/arah (peta tidak dipindah).
-    if (k.isNotEmpty) _locate(move: false);
+    if (k.isNotEmpty) _locate(move: false, auto: true);
   }
+
+  /// Jarak dari peta ke kebun terdekat untuk pusat otomatis (di kantor/kota: tetap tampil semua).
+  static const autoCenterM = 20000.0;
 
   String _sk(KebunGeo k) => streamColorHex.containsKey(k.stream) ? k.stream : 'UNKNOWN';
 
@@ -172,14 +181,24 @@ class _KebunMapPageState extends State<KebunMapPage> {
     return pts.length >= 2 ? CameraFit.coordinates(coordinates: pts, padding: const EdgeInsets.all(40), maxZoom: 17) : null;
   }
 
-  Future<void> _locate({bool move = true}) async {
+  Future<void> _locate({bool move = true, bool auto = false}) async {
     if (_locating) return;
     setState(() { _locating = true; if (move) _msg = 'Mencari lokasi…'; });
     try {
       final f = await widget.location.current();
       if (!mounted) return;
       setState(() { _me = f; _msg = 'Akurasi ±${f.accuracyM.round()} m${f.mocked ? ' · lokasi palsu terdeteksi' : ''}'; });
-      if (move) _map.move(LatLng(f.lat, f.lng), math.max(_map.camera.zoom, 17));
+      var go = move;
+      if (auto) {
+        final near = _kebun.map((k) => distanceToKebun(f.lat, f.lng, k)).whereType<double>().fold<double?>(null,
+            (a, b) => a == null || b < a ? b : a);
+        go = near != null && near <= autoCenterM;
+      }
+      if (go) {
+        // Peta mungkin belum ter-render (GPS cepat saat buka): pindah setelah frame.
+        void mv() => _map.move(LatLng(f.lat, f.lng), auto ? 16 : math.max(_map.camera.zoom, 17));
+        auto ? WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) mv(); }) : mv();
+      }
     } on LocationUnavailable catch (e) {
       if (mounted && move) setState(() => _msg = e.message);
     } finally {
@@ -286,8 +305,43 @@ class _KebunMapPageState extends State<KebunMapPage> {
                 label: const Text('Lihat di peta'), onPressed: () { Navigator.pop(c2); _focus(k); })),
           ]),
         ],
+        if (widget.onWork != null) ..._workSection(k, d, c2),
       ]),
     ))).whenComplete(() { if (mounted) setState(() => _sel = null); });
+  }
+
+  /// "Kerjakan di kebun ini": form diisi dengan kebun sudah terpilih (sama dengan alur menu biasa).
+  List<Widget> _workSection(KebunGeo k, double? d, BuildContext sheet) {
+    void go(String a) {
+      Navigator.pop(sheet);
+      widget.onWork!(k, a);
+    }
+    final far = d == null ? 'Lokasi Anda belum terbaca. Tetap bisa isi; lokasi dicatat saat simpan.'
+        : d > geoBaseTolM ? 'Anda ±${fmtDist(d)} dari kebun ini. Tetap bisa isi; lokasi dicatat untuk validasi.' : '';
+    Widget btn(String key, IconData ic, String l, String a, {bool on = true}) => Expanded(child: OutlinedButton(
+      key: Key(key), onPressed: on ? () => go(a) : null,
+      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(ic, size: 20), const SizedBox(height: 2),
+        Text(l, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5)),
+      ]),
+    ));
+    return [
+      const SizedBox(height: 14),
+      const Divider(height: 1),
+      const SizedBox(height: 10),
+      const Text('Kerjakan di kebun ini', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: KC.text)),
+      if (far.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
+          child: Text(far, key: const Key('kebunFar'), style: const TextStyle(fontSize: 12.5, color: KC.warn))),
+      const SizedBox(height: 8),
+      Row(children: [
+        btn('workMonev', Icons.agriculture_outlined, 'Kunjungan\nkebun', 'monev'),
+        const SizedBox(width: 8),
+        btn('workGap', Icons.assignment_outlined, 'GAP', 'gap', on: widget.canGap),
+        const SizedBox(width: 8),
+        btn('workDop', Icons.event_note_outlined, 'Tugas\nkebun ini', 'dop'),
+      ]),
+    ];
   }
 
   /// Daftar / cari kebun: urut jarak (bila lokasi ada) atau kode.
@@ -410,7 +464,10 @@ class _KebunMapPageState extends State<KebunMapPage> {
                   _fab('locateMe', 'Lokasi saya', _locating
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.my_location), _locate),
-                  _fab('kebunList', 'Daftar kebun', const Icon(Icons.format_list_bulleted), _list),
+                  _fab('kebunList', 'Kebun terdekat / cari', const Icon(Icons.format_list_bulleted), _list),
+                  if (widget.onNewHere != null)
+                    _fab('newKebunHere', 'Ajukan kebun baru di lokasi ini', const Icon(Icons.add_location_alt_outlined),
+                        () => widget.onNewHere!()),
                   _fab('fitAll', 'Tampilkan semua kebun', const Icon(Icons.zoom_out_map), () {
                     final f = _initialFit();
                     if (f != null) _map.fitCamera(f);

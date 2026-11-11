@@ -465,8 +465,11 @@ class _TanamSheetState extends State<TanamSheet> {
 enum StepState2 { none, ok, warn }
 
 class KStepper extends StatelessWidget {
-  const KStepper({super.key, required this.labels, required this.states, required this.current, required this.onTap});
+  const KStepper({super.key, required this.labels, required this.states, required this.current, required this.onTap,
+      this.ids});
   final List<String> labels;
+  /// Id langkah untuk key `step-<id>` (default indeks).
+  final List<String>? ids;
   final List<StepState2> states;
   final int current;
   final ValueChanged<int> onTap;
@@ -479,9 +482,15 @@ class KStepper extends StatelessWidget {
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(6, 12, 6, 10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (var j = 0; j < n; j++) Expanded(child: _cell(j, n)),
-      ]),
+      child: n <= 5
+          ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (var j = 0; j < n; j++) Expanded(child: _cell(j, n)),
+            ])
+          // Banyak langkah (Kunjungan kebun): lebar tetap + geser.
+          : SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (var j = 0; j < n; j++) SizedBox(width: 68, child: _cell(j, n)),
+              ])),
     );
   }
 
@@ -499,7 +508,7 @@ class KStepper extends StatelessWidget {
       button: true,
       label: 'Langkah ${j + 1} ${labels[j]}',
       child: InkWell(
-        key: Key('step-$j'),
+        key: Key('step-${ids?[j] ?? j}'),
         borderRadius: BorderRadius.circular(8),
         onTap: () => onTap(j),
         child: Column(children: [
@@ -814,4 +823,33 @@ class KDropdown<T> extends StatelessWidget {
           onChanged: enabled ? (v) { if (v != null) onChanged(v); } : null,
         )),
       );
+}
+
+/// Field tanggal (date picker) YYYY-MM-DD, maks [last].
+class KDateField extends StatelessWidget {
+  const KDateField({super.key, required this.value, required this.last, required this.onChanged, this.enabled = true, this.label = '',
+      this.first});
+  final String value, last, label;
+  final String? first;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: !enabled ? null : () async {
+      final l = DateTime.parse(last);
+      final f0 = first == null ? DateTime(l.year - 3) : DateTime.parse(first!);
+      final f = f0.isAfter(l) ? l : f0;
+      final init = DateTime.tryParse(value) ?? l;
+      final p = await showDatePicker(context: context, initialDate: init.isAfter(l) ? l : init.isBefore(f) ? f : init,
+          firstDate: f, lastDate: l);
+      if (p != null) {
+        String two(int v) => v.toString().padLeft(2, '0');
+        onChanged('${p.year}-${two(p.month)}-${two(p.day)}');
+      }
+    },
+    child: InputDecorator(
+      decoration: InputDecoration(labelText: label.isEmpty ? null : label, suffixIcon: const Icon(Icons.calendar_today_outlined)),
+      child: Text(value.isEmpty ? 'Pilih tanggal' : value, style: TextStyle(color: value.isEmpty ? KC.faint : KC.text)),
+    ),
+  );
 }

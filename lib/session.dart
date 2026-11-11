@@ -294,6 +294,8 @@ Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
   },
   'evidence': [for (final f in d.evidence) _evJson(f, uploaded[f.id])],
   'submitted_by': {'id': user.id, 'username': user.username},
+  // Lokasi pengisi saat simpan (validasi kehadiran oleh coordinator).
+  'geo_check': ?d.geo,
 };
 
 Map<String, dynamic> gapPayload(GapDraft d, GapPackage pkg, Map<String, Map<String, dynamic>> uploaded,

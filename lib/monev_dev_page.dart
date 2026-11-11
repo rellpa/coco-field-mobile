@@ -21,7 +21,9 @@ import 'tile_cache.dart';
 class DevSections extends StatefulWidget {
   const DevSections({super.key, required this.draft, required this.meta, required this.today, required this.errs, required this.ro,
       required this.onChanged, required this.addFiles, required this.evidenceStore, this.location = const GeolocatorSource(),
-      this.showTiles = true, this.neighbors = const []});
+      this.showTiles = true, this.neighbors = const [], this.only});
+  /// Hanya bagian ini (langkah Kunjungan kebun); null = semua yang aktif.
+  final String? only;
   final MonevDraft draft;
   final DevMeta? meta;
   final String today;
@@ -51,7 +53,7 @@ class _DevSectionsState extends State<DevSections> {
 
   @override
   Widget build(BuildContext context) {
-    final on = d.activeSections;
+    final on = widget.only == null ? d.activeSections : {widget.only!}.intersection(d.activeSections.toSet());
     // urutan bus web: vt, lt, lp
     return Column(children: [
       if (on.contains('vt')) _vt(),

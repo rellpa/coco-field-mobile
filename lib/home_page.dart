@@ -291,7 +291,7 @@ class _HomePageState extends State<HomePage> {
   bool get _canAcq => widget.user == null || widget.data != null;
   bool get _canGap => widget.user == null || widget.data?.gapPackage != null;
 
-  Future<void> _openAcq({int? index, bool fresh = false}) async {
+  Future<void> _openAcq({int? index, bool fresh = false, bool here = false}) async {
     final b = widget.data;
     await Navigator.push(
       context,
@@ -303,6 +303,7 @@ class _HomePageState extends State<HomePage> {
                 store: widget.store,
                 openIndex: index,
                 startNew: fresh,
+                startHere: here,
                 lookups: ServerLookups(b, api: widget.api),
                 submit: widget.submit,
                 user: widget.user,
@@ -312,7 +313,7 @@ class _HomePageState extends State<HomePage> {
     if (mounted) _load();
   }
 
-  Future<void> _openGap({String? id}) async {
+  Future<void> _openGap({String? id, String? kebunId}) async {
     final b = widget.data;
     await Navigator.push(
       context,
@@ -327,6 +328,7 @@ class _HomePageState extends State<HomePage> {
                 submit: widget.submit,
                 user: widget.user,
                 openId: id,
+                kebunId: kebunId,
               ),
       ),
     );
@@ -377,6 +379,13 @@ class _HomePageState extends State<HomePage> {
     return KebunMapPage(
       key: ValueKey('map-${widget.data?.fetchedAt ?? ''}'),
       store: widget.store, userId: u.id, kampungId: u.kampungId, embedded: true,
+      canGap: _canGap,
+      onWork: (k, a) => switch (a) {
+        'gap' => _openGap(kebunId: k.id),
+        'dop' => _openDop(kebunId: k.id),
+        _ => _openMonev(kebunId: k.id),
+      },
+      onNewHere: _canAcq ? () => _openAcq(fresh: true, here: true) : null,
       kampungNames: {for (final k in widget.data?.kampung ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['name'] ?? ''}'},
     );
   }
@@ -603,7 +612,7 @@ class _HomePageState extends State<HomePage> {
     ]),
   );
 
-  Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task}) async {
+  Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task, String? kebunId}) async {
     final u = widget.user;
     if (u == null) return;
     final b = widget.data;
@@ -615,11 +624,12 @@ class _HomePageState extends State<HomePage> {
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevPage(
       store: widget.store, user: u, api: widget.api, submit: widget.submit, gap: pkg,
-      kebun: monevKebunFrom(b?.kebun ?? const []), task: task,
+      kebun: monevKebunFrom(b?.kebun ?? const []), task: task, kebunId: kebunId,
     )));
+    if (mounted) _load();
   }
 
-  Future<void> _openDop() async {
+  Future<void> _openDop({String? kebunId}) async {
     final u = widget.user;
     if (u == null) return;
     final b = widget.data;
@@ -628,6 +638,7 @@ class _HomePageState extends State<HomePage> {
       kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
       petaniLabels: {for (final p in b?.petani ?? const <Map<String, dynamic>>[]) '${p['id']}': '${p['nama_lengkap'] ?? 'Petani'}'},
       onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+      kebunId: kebunId,
     )));
   }
 

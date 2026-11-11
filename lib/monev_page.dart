@@ -4,7 +4,7 @@ import 'doc_slots.dart';
 import 'evidence.dart';
 import 'form_kit.dart';
 import 'gap.dart';
-import 'gap_page.dart' show fmtScore;
+import 'gap_view.dart';
 import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
 import 'monev.dart';
@@ -23,7 +23,9 @@ class MonevPage extends StatefulWidget {
   const MonevPage({super.key, required this.store, required this.user, required this.kebun, this.gap, this.api,
       this.submit, this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_monev'), this.now, this.location = const GeolocatorSource(),
-      this.mapTiles = true, this.task});
+      this.mapTiles = true, this.task, this.kebunId});
+  /// Dari Peta kebun: buka kunjungan hari ini untuk kebun ini (draft yang sama dibuka lagi).
+  final String? kebunId;
   /// GPS untuk titik lubang tanam (tes: palsu) dan tile peta (tes: mati).
   final LocationSource location;
   final bool mapTiles;
@@ -77,14 +79,18 @@ class _MonevPageState extends State<MonevPage> {
       return;
     }
     await _refresh();
-    if (widget.task != null && mounted) await _fromTask(widget.task!);
+    if (widget.task != null && mounted) {
+      await _fromTask(widget.task!);
+    } else if (widget.kebunId != null && mounted) {
+      await _fromTask((kebunId: widget.kebunId!, sections: const [], date: _today));
+    }
   }
 
   /// web openMonev({kebunId, presets, date}): bagian = preset task ∩ bagian stream kebun yang didukung HP.
   Future<void> _fromTask(({String kebunId, List<String> sections, String date}) t) async {
     final k = widget.kebun.where((x) => x.id == t.kebunId).firstOrNull;
     final m = _master;
-    final why = k == null ? 'Kebun task ini belum ada di HP. Perbarui data di beranda saat ada sinyal.'
+    final why = k == null ? 'Kebun ini belum ada di data Monev HP. Perbarui data di beranda saat ada sinyal.'
         : !_canMonev ? 'Peran Anda hanya bisa melihat Monev.'
         : m != null && !monevStreamOk(k.streamCurrent, m.team, monevHpStreamGate && monevLimited(widget.user.roles))
         ? (m.team == null ? 'Anda belum masuk tim stream.' : 'Kebun task ini di luar stream tim Anda.') : '';
@@ -494,42 +500,55 @@ class _MonevFormState extends State<MonevForm> {
     }
   }
 
+  /// Langkah form: umum → bagian aktif (urutan web) → evidence & kirim.
+  List<String> get _steps => ['umum', for (final s in const ['gap', 'req', 'yield', 'dmp', 'vt', 'lt', 'lp', 'util'])
+      if (d.activeSections.contains(s)) s, 'kirim'];
+  static const _stepLabel = {
+    'umum': 'Umum', 'gap': 'GAP', 'req': 'Bantuan', 'yield': 'Panen', 'dmp': 'Dampingan', 'vt': 'Tertanam',
+    'lt': 'Lubang', 'lp': 'Lahan', 'util': 'Manfaat', 'kirim': 'Kirim',
+  };
+  int _step = 0;
+  final Set<String> _visited = {};
+
+  /// Error validasi → langkah.
+  static String _stepOfErr(String k) {
+    for (final s in const ['gap', 'req', 'yield', 'dmp', 'util', 'vt', 'lt', 'lp']) {
+      if (k == s || k.startsWith('${s}_') || k.startsWith(s)) return s;
+    }
+    if (k.startsWith('yld')) return 'yield';
+    if (k == 'evidence') return 'kirim';
+    return 'umum';
+  }
+
+  StepState2 _state(String id, Map<String, String> errs) {
+    final bad = errs.keys.any((k) => _stepOfErr(k) == id);
+    if (id == 'kirim') return StepState2.none;
+    if (!_tried && !_visited.contains(id)) return StepState2.none;
+    return bad ? StepState2.warn : StepState2.ok;
+  }
+
+  void _go(int j) {
+    final st = _steps;
+    if (j < 0 || j >= st.length) return;
+    setState(() { _visited.add(st[_step.clamp(0, st.length - 1)]); _step = j; });
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = widget.kebun;
     final avail = monevAvail[d.stream] ?? const <String>[];
-    final e = _tried ? _errs : const <String, String>{};
-    final pv = _pkg == null ? null : monevGapPreview(d, _pkg!);
-    return Scaffold(
-      appBar: AppBar(title: Text(d.kebunLabel, overflow: TextOverflow.ellipsis), actions: [
-        if (!_ro)
-          IconButton(key: const Key('monevDelete'), tooltip: 'Hapus draft', icon: const Icon(Icons.delete_outline),
-              onPressed: _busy ? null : () async { await widget.onDelete(d); if (context.mounted) Navigator.pop(context); }),
-      ]),
-      bottomNavigationBar: _ro ? null : SafeArea(child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-        child: Row(children: [
-          Expanded(child: OutlinedButton(key: const Key('monevSave'), onPressed: _busy ? null : _saveOnly, child: const Text('Simpan draft'))),
-          if (widget.onSubmit != null) ...[
-            const SizedBox(width: 10),
-            Expanded(child: FilledButton(key: const Key('monevSend'), onPressed: _busy ? null : _send,
-                child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Kirim'))),
-          ],
-        ]),
-      )),
-      body: ListView(key: const Key('monevForm'), padding: const EdgeInsets.only(bottom: 24), children: [
-        if (_ro) _note(d.state == 'SENT' ? 'Sudah terkirim dan diterapkan server. Perubahan lanjutan lewat web.'
-            : 'Menunggu dikirim saat ada sinyal.', ok: d.state == 'SENT'),
-        if (_serverErr.isNotEmpty) _note('Ditolak server: $_serverErr', bad: true, key: const Key('monevServerErr')),
-        if (k == null) _note('Kebun ini tidak ada lagi di data HP. Draft tetap bisa dikirim; server memeriksa ulang.'),
-        if (_msg.isNotEmpty) _note(_msg, key: const Key('monevFormMsg')),
-        if (d.geo != null) _note(geoLabel(d.geo).text, ok: geoLabel(d.geo).ok, key: const Key('monevGeo')),
-        FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final steps = _steps;
+    if (_step >= steps.length) _step = steps.length - 1;
+    final id = steps[_step];
+    final all = _errs;
+    final e = _tried || _visited.contains(id) ? all : const <String, String>{};
+    final last = _step == steps.length - 1;
+    Widget content() => switch (id) {
+      'umum' => FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${d.stream} · ${k?.label ?? d.kebunLabel}', style: const TextStyle(fontSize: 12.5, color: KC.text2)),
           const SizedBox(height: 10),
           const FieldLabel('Tanggal Monev', required: true),
-          _DateField(key: const Key('monevDate'), value: d.date, last: widget.today, enabled: !_ro,
+          KDateField(key: const Key('monevDate'), value: d.date, last: widget.today, enabled: !_ro,
               onChanged: (v) => _set(() => d.date = v)),
           if (e['date'] != null) Hint(e['date']!, color: KC.error),
           const SizedBox(height: 12),
@@ -559,18 +578,83 @@ class _MonevFormState extends State<MonevForm> {
               maxLength: monevLen.catatan, onChanged: (v) => _set(() => d.catatan = v),
               decoration: const InputDecoration(hintText: 'Catatan umum kunjungan/kegiatan')),
         ])),
-        if (d.activeSections.contains('gap')) _gap(pv, e),
-        if (d.activeSections.contains('req')) _req(e),
-        if (d.activeSections.contains('yield')) _yield(e),
-        if (d.activeSections.contains('dmp')) _dmp(e),
-        if (d.activeSections.any(const ['lp', 'lt', 'vt'].contains))
-          DevSections(draft: d, meta: widget.dev, today: widget.today, errs: e, ro: _ro, onChanged: _set, addFiles: _addDevFiles,
-              evidenceStore: widget.evidenceStore, location: widget.location, showTiles: widget.mapTiles,
-              neighbors: widget.neighbors),
-        if (d.activeSections.contains('util')) _util(e),
-        _evidence(),
+      'gap' => _gap(e),
+      'req' => _req(e),
+      'yield' => _yield(e),
+      'dmp' => _dmp(e),
+      'vt' || 'lt' || 'lp' => DevSections(draft: d, meta: widget.dev, today: widget.today, errs: e, ro: _ro, onChanged: _set,
+          addFiles: _addDevFiles, evidenceStore: widget.evidenceStore, location: widget.location, showTiles: widget.mapTiles,
+          neighbors: widget.neighbors, only: id),
+      'util' => _util(e),
+      _ => Column(children: [_evidence(), _summary(all)]),
+    };
+    return Scaffold(
+      appBar: AppBar(title: Text(d.kebunLabel, overflow: TextOverflow.ellipsis), actions: [
+        if (!_ro)
+          IconButton(key: const Key('monevDelete'), tooltip: 'Hapus draft', icon: const Icon(Icons.delete_outline),
+              onPressed: _busy ? null : () async { await widget.onDelete(d); if (context.mounted) Navigator.pop(context); }),
+      ]),
+      bottomNavigationBar: SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        child: Row(children: [
+          if (_step > 0) ...[
+            IconButton.outlined(key: const Key('monevBack'), tooltip: 'Kembali', onPressed: () => _go(_step - 1),
+                icon: const Icon(Icons.arrow_back)),
+            const SizedBox(width: 8),
+          ],
+          if (!_ro) Expanded(child: OutlinedButton(key: const Key('monevSave'), onPressed: _busy ? null : _saveOnly,
+              child: const Text('Simpan draft'))),
+          if (!last) ...[
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(key: const Key('monevNext'), onPressed: () => _go(_step + 1),
+                child: Text('Lanjut · ${_stepLabel[steps[_step + 1]]}', overflow: TextOverflow.ellipsis))),
+          ] else if (!_ro && widget.onSubmit != null) ...[
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(key: const Key('monevSend'), onPressed: _busy ? null : _send,
+                child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Kirim'))),
+          ],
+        ]),
+      )),
+      body: Column(children: [
+        KStepper(labels: [for (final s in steps) _stepLabel[s]!], ids: steps, current: _step, onTap: _go,
+            states: [for (final s in steps) _state(s, all)]),
+        const Divider(height: 1, color: KC.border2),
+        Expanded(child: ListView(key: const Key('monevForm'), padding: const EdgeInsets.only(bottom: 24), children: [
+          if (_ro) _note(d.state == 'SENT' ? 'Sudah terkirim dan diterapkan server. Perubahan lanjutan lewat web.'
+              : 'Menunggu dikirim saat ada sinyal.', ok: d.state == 'SENT'),
+          if (_serverErr.isNotEmpty) _note('Ditolak server: $_serverErr', bad: true, key: const Key('monevServerErr')),
+          if (k == null) _note('Kebun ini tidak ada lagi di data HP. Draft tetap bisa dikirim; server memeriksa ulang.'),
+          if (_msg.isNotEmpty) _note(_msg, key: const Key('monevFormMsg')),
+          if (d.geo != null && id == 'umum') _note(geoLabel(d.geo).text, ok: geoLabel(d.geo).ok, key: const Key('monevGeo')),
+          content(),
+        ])),
       ]),
     );
+  }
+
+  /// Ringkasan di langkah terakhir: bagian yang masih perlu dilengkapi.
+  Widget _summary(Map<String, String> all) {
+    final steps = _steps;
+    final bad = <String, List<String>>{};
+    for (final en in all.entries) {
+      (bad[_stepOfErr(en.key)] ??= []).add(en.value);
+    }
+    return FormCard(key: const Key('monevSummary'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _title('Ringkasan', bad.isEmpty ? 'Semua bagian lengkap. Siap dikirim.' : 'Masih ada yang perlu dilengkapi'),
+      for (var j = 0; j < steps.length; j++)
+        ListTile(
+          key: Key('monevSum_${steps[j]}'), dense: true, contentPadding: EdgeInsets.zero,
+          leading: Icon(bad.containsKey(steps[j]) ? Icons.error_outline : Icons.check_circle_outline,
+              color: bad.containsKey(steps[j]) ? KC.warn : KC.green),
+          title: Text(steps[j] == 'umum' ? 'Umum' : steps[j] == 'kirim' ? 'Evidence kegiatan'
+              : monevSecLabel[steps[j]] ?? steps[j]),
+          subtitle: bad[steps[j]] == null ? null
+              : Text(bad[steps[j]]!.map((m) => '· $m').join('\n'), style: const TextStyle(fontSize: 12)),
+          trailing: j == steps.length - 1 ? null : TextButton(onPressed: () => _go(j), child: const Text('Buka')),
+        ),
+      const SizedBox(height: 8),
+    ]));
   }
 
   Widget _note(String t, {bool bad = false, bool ok = false, Key? key}) => Container(
@@ -589,7 +673,7 @@ class _MonevFormState extends State<MonevForm> {
     ]),
   );
 
-  Widget _gap(GapPreview? pv, Map<String, String> e) {
+  Widget _gap(Map<String, String> e) {
     final pkg = _pkg;
     if (pkg == null) {
       return FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -599,57 +683,15 @@ class _MonevFormState extends State<MonevForm> {
         const SizedBox(height: 12),
       ]));
     }
-    final ps = _params;
-    final byAsp = <String, List<GapParam>>{};
-    for (final p in ps) {
-      (byAsp[p.aspectCode] ??= []).add(p);
-    }
-    final aspLabel = {for (final a in pkg.aspects) a.code: a.label};
-    final n = ps.where((p) => d.gapAns[p.id] != null).length;
-    return FormCard(key: const Key('monevGap'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _title('Assessment GAP', '${GapPackage.scopeLabels[d.gapScope]} · GAP v${d.gapVersion} · $n/${ps.length} terisi'),
-      const Text('Jenis GAP ditentukan otomatis dari stream & riwayat GAP kebun. Parameter lain boleh kosong.',
-          style: TextStyle(fontSize: 12, color: KC.muted)),
-      if (e['gap'] != null) Hint(e['gap']!, color: KC.error),
-      for (final a in byAsp.entries)
-        ExpansionTile(
-          key: Key('monevAsp_${a.key}'), tilePadding: EdgeInsets.zero,
-          title: Text('${a.key} · ${aspLabel[a.key] ?? ''}', style: const TextStyle(fontSize: 14)),
-          subtitle: Text('${a.value.where((p) => d.gapAns[p.id] != null).length}/${a.value.length} terisi',
-              style: const TextStyle(fontSize: 12)),
-          children: [for (final p in a.value) _param(p)],
-        ),
-      if (pv != null && pv.answered > 0)
-        Padding(padding: const EdgeInsets.only(top: 8), child: Text(
-            'Pratinjau skor: ${fmtScore(pv.finalScore)} · ${pv.completenessPct}% terisi. Server menghitung ulang.',
-            key: const Key('monevGapPreview'), style: const TextStyle(fontSize: 12.5, color: KC.text2))),
-      const SizedBox(height: 8),
-      const FieldLabel('Catatan GAP', optional: true),
-      TextFormField(key: const Key('monevGapNote'), initialValue: d.gapNote, enabled: !_ro, minLines: 1, maxLines: 3,
-          maxLength: monevLen.gapNote, onChanged: (v) => _set(() => d.gapNote = v)),
-    ]));
-  }
-
-  Widget _param(GapParam p) {
-    final sel = d.gapAns[p.id];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text('${p.code} · ${p.label}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-          if (sel != null && !_ro)
-            TextButton(key: Key('monevClear_${p.code}'), onPressed: () => _set(() => d.gapAns.remove(p.id)), child: const Text('Kosongkan')),
-        ]),
-        RadioGroup<String>(
-          groupValue: sel,
-          onChanged: (v) { if (v != null && !_ro) _set(() => d.gapAns[p.id] = v); },
-          child: Column(children: [
-            for (final r in p.rubrics)
-              RadioListTile<String>(key: Key('monevRb_${p.code}_${r.score}'), value: r.id, dense: true,
-                  contentPadding: EdgeInsets.zero, title: Text(r.label), secondary: Text('${r.score}')),
-          ]),
-        ),
-      ]),
+    return GapAssessmentCard(
+      keyPrefix: 'monev', pkg: pkg, scope: d.gapScope, version: d.gapVersion, answers: d.gapAns, ro: _ro,
+      error: e['gap'],
+      onSet: (pid, rid) => _set(() { if (rid == null) { d.gapAns.remove(pid); } else { d.gapAns[pid] = rid; } }),
+      footer: [
+        const FieldLabel('Catatan GAP', optional: true),
+        TextFormField(key: const Key('monevGapNote'), initialValue: d.gapNote, enabled: !_ro, minLines: 1, maxLines: 3,
+            maxLength: monevLen.gapNote, onChanged: (v) => _set(() => d.gapNote = v)),
+      ],
     );
   }
 
@@ -733,7 +775,7 @@ class _MonevFormState extends State<MonevForm> {
           if (!_ro)
             IconButton(tooltip: 'Hapus panen', icon: const Icon(Icons.close), onPressed: () => _set(() => d.yld = [...d.yld]..removeAt(i))),
         ]),
-        _DateField(key: Key('monevYldDate_$i'), value: y.date, last: widget.today, enabled: !_ro, label: 'Tanggal panen',
+        KDateField(key: Key('monevYldDate_$i'), value: y.date, last: widget.today, enabled: !_ro, label: 'Tanggal panen',
             onChanged: (v) => _set(() => y.date = v)),
         const SizedBox(height: 8),
         KDropdown<String>(key: Key('monevYldType_$i'), value: y.typeId, enabled: !_ro && m != null, hint: 'Bentuk produk',
@@ -973,7 +1015,7 @@ class _MonevFormState extends State<MonevForm> {
                   subtitle: v.stages.contains(p.id) && v.stages.last != p.id ? const Text('ikut, melengkapi', style: TextStyle(color: KC.warn)) : null,
                   onChanged: _ro ? null : (x) => _set(() => v.stages = dmpStagePick(a, m, st, p.id, x == true))),
               if (v.stages.contains(p.id))
-                Padding(padding: const EdgeInsets.only(left: 40, bottom: 6), child: _DateField(key: Key('monevStageDate_${p.code}'),
+                Padding(padding: const EdgeInsets.only(left: 40, bottom: 6), child: KDateField(key: Key('monevStageDate_${p.code}'),
                     value: v.sd[p.id] ?? d.date, last: d.date, first: lo, enabled: !_ro, label: 'Tanggal ${p.label}',
                     onChanged: (x) => _set(() => v.sd[p.id] = x))),
             ],
@@ -1127,30 +1169,3 @@ class _MonevFormState extends State<MonevForm> {
 }
 
 /// Input tanggal YYYY-MM-DD lewat date picker (tidak boleh lewat [last], tidak sebelum [first] bila diisi).
-class _DateField extends StatelessWidget {
-  const _DateField({super.key, required this.value, required this.last, required this.onChanged, this.enabled = true, this.label = '',
-      this.first});
-  final String value, last, label;
-  final String? first;
-  final bool enabled;
-  final ValueChanged<String> onChanged;
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: !enabled ? null : () async {
-      final l = DateTime.parse(last);
-      final f0 = first == null ? DateTime(l.year - 3) : DateTime.parse(first!);
-      final f = f0.isAfter(l) ? l : f0;
-      final init = DateTime.tryParse(value) ?? l;
-      final p = await showDatePicker(context: context, initialDate: init.isAfter(l) ? l : init.isBefore(f) ? f : init,
-          firstDate: f, lastDate: l);
-      if (p != null) {
-        String two(int v) => v.toString().padLeft(2, '0');
-        onChanged('${p.year}-${two(p.month)}-${two(p.day)}');
-      }
-    },
-    child: InputDecorator(
-      decoration: InputDecoration(labelText: label.isEmpty ? null : label, suffixIcon: const Icon(Icons.calendar_today_outlined)),
-      child: Text(value.isEmpty ? 'Pilih tanggal' : value, style: TextStyle(color: value.isEmpty ? KC.faint : KC.text)),
-    ),
-  );
-}

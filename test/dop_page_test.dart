@@ -92,7 +92,7 @@ const _user = SessionUser(id: 7, username: 'ff', roles: ['plantext']);
 final _now = DateTime.utc(2026, 11, 5, 4); // 12:00 WITA
 
 Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>> tasks, {bool offline = false,
-    _Store? store, Future<void> Function(DopTask, String)? onWork}) async {
+    _Store? store, Future<void> Function(DopTask, String)? onWork, String? kebunId}) async {
   final srv = _Srv(tasks)..offline = offline;
   final st = store ?? _Store();
   final api = NocoApi(srv)..token = 'tok';
@@ -100,7 +100,7 @@ Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>
   await svc.load();
   final ev = _Ev();
   await tester.pumpWidget(MaterialApp(home: DopPage(store: st, user: _user, api: api, submit: svc,
-      kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'}, picker: _Picker(), evidenceStore: ev, now: _now, onWork: onWork)));
+      kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'}, picker: _Picker(), evidenceStore: ev, now: _now, onWork: onWork, kebunId: kebunId)));
   await tester.pumpAndSettle();
   return (srv, st, ev);
 }
@@ -284,5 +284,14 @@ void main() {
     await _pump(tester, [_t('P0', '2026-11-05', 'MONEV')]);
     expect(tester.widget<FilledButton>(find.byKey(const Key('dopWork_P0'))).onPressed, isNull);
     expect(tester.widget<Text>(find.byKey(const Key('dopHint_P0'))).data, 'Kerjakan lewat web.');
+  });
+
+  testWidgets('dari Peta kebun: hanya tugas kebun itu', (tester) async {
+    await _pump(tester, [_t('T1', '2026-11-05', 'MONEV'), _t('T2', '2026-11-05', 'MONEV', kebun: ['kb-2'])], kebunId: 'kb-2');
+    await tester.tap(find.byKey(const Key('dopFlt_all')).evaluate().isEmpty ? find.byType(ChoiceChip).last : find.byKey(const Key('dopFlt_all')));
+    await tester.pumpAndSettle();
+    expect(find.text('Tugas · KB-002 · Sari'), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_T2')), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_T1')), findsNothing);
   });
 }

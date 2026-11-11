@@ -19,7 +19,9 @@ class DopPage extends StatefulWidget {
   const DopPage({super.key, required this.store, required this.user, this.api, this.submit,
       this.kebunLabels = const {}, this.petaniLabels = const {}, this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'), this.now, this.onWork,
-      this.location});
+      this.location, this.kebunId});
+  /// Dari Peta kebun: hanya tugas yang menyasar kebun ini.
+  final String? kebunId;
   /// GPS untuk cek lokasi vs batas kebun task saat tandai selesai.
   final LocationSource? location;
   /// Kerjakan task Monev: buka Kunjungan kebun dengan kebun, bagian, dan tanggal task (null = tombol disabled).
@@ -182,10 +184,12 @@ class _DopPageState extends State<DopPage> {
 
   @override
   Widget build(BuildContext context) {
-    final list = [for (final t in _tasks) if (_match(t)) t]
+    final kid = widget.kebunId;
+    final list = [for (final t in _tasks) if (_match(t) && (kid == null || t.kebunIds.contains(kid))) t]
       ..sort((a, b) => b.day.compareTo(a.day));
     return Scaffold(
-      appBar: AppBar(title: const Text('Tugas saya'), actions: [
+      appBar: AppBar(title: Text(kid == null ? 'Tugas saya' : 'Tugas · ${widget.kebunLabels[kid] ?? 'kebun ini'}',
+          overflow: TextOverflow.ellipsis), actions: [
         IconButton(key: const Key('dopRefresh'), tooltip: 'Perbarui', onPressed: _busy || widget.api == null ? null : _refresh,
             icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.sync)),

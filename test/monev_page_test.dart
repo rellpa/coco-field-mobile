@@ -170,7 +170,8 @@ const _kebun = [
 final _now = DateTime.utc(2026, 11, 5, 4); // 12:00 WITA
 
 Future<(_Srv, _Store)> _pump(WidgetTester tester, {List<String> roles = const ['plantpemandu'], bool offline = false,
-    List<MonevKebun> kebun = _kebun, _Srv? srv, ({String kebunId, List<String> sections, String date})? task}) async {
+    List<MonevKebun> kebun = _kebun, _Srv? srv, ({String kebunId, List<String> sections, String date})? task,
+    String? kebunId}) async {
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -180,7 +181,7 @@ Future<(_Srv, _Store)> _pump(WidgetTester tester, {List<String> roles = const ['
   final svc = SubmitService(api: api, store: st, userId: 7);
   await svc.load();
   await tester.pumpWidget(MaterialApp(home: MonevPage(store: st, user: SessionUser(id: 7, username: 'pp', roles: roles),
-      kebun: kebun, gap: _pkg, api: api, submit: svc, picker: _Picker(), evidenceStore: _Ev(), now: _now, location: _Loc(), mapTiles: false, task: task)));
+      kebun: kebun, gap: _pkg, api: api, submit: svc, picker: _Picker(), evidenceStore: _Ev(), now: _now, location: _Loc(), mapTiles: false, task: task, kebunId: kebunId)));
   await tester.pumpAndSettle();
   return (s, st);
 }
@@ -192,25 +193,49 @@ Future<void> _newOn(WidgetTester tester, String kebunId) async {
   await tester.pumpAndSettle();
 }
 
+/// Buka langkah form Kunjungan kebun (stepper).
+Future<void> _go(WidgetTester tester, String id) async {
+  final f = find.byKey(Key('step-$id'));
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+/// Ke langkah Kirim lalu tekan Kirim.
+Future<void> _send(WidgetTester tester) async {
+  if (find.byKey(const Key('step-kirim')).evaluate().isNotEmpty) await _go(tester, 'kirim');
+  await tester.tap(find.byKey(const Key('monevSend')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('empty state lalu kunjungan baru: GAP + bantuan + evidence terkirim', (tester) async {
     final (srv, st) = await _pump(tester);
     expect(find.byKey(const Key('monevEmpty')), findsOneWidget);
     await _newOn(tester, 'kb-p');
-    // default bagian pertama yang didukung = GAP
-    expect(find.byKey(const Key('monevGap')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('monevSend')));
+    // langkah: Umum → GAP (bagian default) → Kirim
+    expect(find.byKey(const Key('step-umum')), findsOneWidget);
+    expect(find.byKey(const Key('step-gap')), findsOneWidget);
+    expect(find.byKey(const Key('step-req')), findsNothing);
+    await tester.tap(find.byKey(const Key('monevNext')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('monevGap')), findsOneWidget);
+    await _send(tester);
+    expect(find.byKey(const Key('monevSummary')), findsOneWidget);
     expect(find.textContaining('Isi minimal satu parameter GAP'), findsWidgets);
     expect(srv.created, isEmpty);
+    await _go(tester, 'gap');
     await tester.tap(find.byKey(const Key('monevAsp_A01')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('monevRb_A01-P0_2')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('monevGapPreview')), findsOneWidget);
     // tambah bagian bantuan
+    await _go(tester, 'umum');
     await tester.tap(find.byKey(const Key('monevSec_req')));
     await tester.pumpAndSettle();
+    await _go(tester, 'req');
     await tester.tap(find.byKey(const Key('monevReqItem_0')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Bibit SUL 02 · COCOA-SUL02').last);
@@ -218,6 +243,7 @@ void main() {
     expect(find.byKey(const Key('monevReqPurpose_0')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('monevReqQty_0')), '10');
     await tester.enterText(find.byKey(const Key('monevReqReason_0')), 'tanaman mati');
+    await _go(tester, 'kirim');
     await tester.tap(find.byKey(const Key('monevEvCamera')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('monevSend')));
@@ -247,12 +273,12 @@ void main() {
     final srv = _Srv()..reject = 'Kebun ini di luar stream tim Anda. Monev hanya bisa dilihat.';
     final (_, st) = await _pump(tester, srv: srv);
     await _newOn(tester, 'kb-p');
+    await _go(tester, 'gap');
     await tester.tap(find.byKey(const Key('monevAsp_A01')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('monevRb_A01-P1_3')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
+    await _send(tester);
     expect(find.byKey(const Key('monevServerErr')), findsOneWidget);
     final d0 = (await MonevStore(st, 7).read()).single;
     expect(d0.state, 'REJECTED');
@@ -270,10 +296,10 @@ void main() {
     await tester.tap(find.byKey(const Key('monevSec_gap')));
     await tester.tap(find.byKey(const Key('monevSec_yield')));
     await tester.pumpAndSettle();
+    await _go(tester, 'yield');
     await tester.enterText(find.byKey(const Key('monevYldQty_0')), '12,5');
     srv.offline = true;
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
+    await _send(tester);
     expect(find.text('Menunggu kirim'), findsOneWidget);
     expect((await MonevStore(st, 7).read()).single.state, 'QUEUED');
     srv.offline = false;
@@ -295,43 +321,50 @@ void main() {
     expect(tester.widget<ListTile>(find.byKey(const Key('monevKebun_kb-d'))).enabled, isTrue);
     await tester.tap(find.byKey(const Key('monevKebun_kb-d')));
     await tester.pumpAndSettle();
-    // p1d: bagian pertama yang didukung = Persiapan lahan; tidak ada lagi "isi lewat web"
-    expect(find.byKey(const Key('monevLp')), findsOneWidget);
+    // p1d: tidak ada lagi "isi lewat web"
     expect(find.textContaining('isi lewat web dulu'), findsNothing);
     expect(tester.widget<FilterChip>(find.byKey(const Key('monevSec_lt'))).onSelected, isNotNull);
     // tanda terima kebun ini cuma 1 baris bibit (l2, 30) -> VT ditawarkan
     expect(find.byKey(const Key('monevSec_vt')), findsOneWidget);
+    // bagian pertama yang didukung = Persiapan lahan
+    await _go(tester, 'lp');
+    expect(find.byKey(const Key('monevLp')), findsOneWidget);
   });
 
   testWidgets('p1d: persiapan lahan + lubang tanam (titik GPS) + verifikasi tertanam (tanda tangan) terkirim', (tester) async {
     final srv = _Srv()..dev = true;
     await _pump(tester, srv: srv);
     await _newOn(tester, 'kb-d');
-    expect(find.byKey(const Key('monevLp')), findsOneWidget);
-    expect(find.textContaining('Progres terakhir 40% (01/10/2026)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('monevSec_lt')));
     await tester.tap(find.byKey(const Key('monevSec_vt')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('step-lt')), findsOneWidget);
+    await _go(tester, 'vt');
     // satu-satunya penerimaan bersisa langsung dipilih (web isi awal)
     expect(tester.widget<CheckboxListTile>(find.byKey(const Key('monevVtChk_l2'))).value, isTrue);
     expect(find.textContaining('sisa 30'), findsWidgets);
+    await _go(tester, 'lt');
     expect(find.byKey(const Key('monevLtNeed')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
-    expect(find.text('Kegiatan yang dikerjakan wajib diisi'), findsOneWidget);
-    expect(find.text('Perkiraan progres wajib diisi (0–100%)'), findsOneWidget);
-    expect(find.text('Jumlah lubang tanam wajib bilangan bulat lebih dari 0'), findsOneWidget);
-    expect(find.text('Kebun ini sudah punya plan/tanda terima distribusi. Alasan pencatatan wajib diisi'), findsOneWidget);
-    expect(find.text('Evidence tanam wajib minimal 1'), findsOneWidget);
-    expect(find.text('Tanda tangan wajib diisi'), findsOneWidget);
-    expect(find.text('Isi minimal 1 jumlah (hidup, mati, atau tidak ditanam)'), findsOneWidget);
+    await _send(tester);
+    // ringkasan langkah Kirim menampilkan semua yang kurang per bagian
+    for (final m in ['Kegiatan yang dikerjakan wajib diisi', 'Perkiraan progres wajib diisi (0–100%)',
+        'Jumlah lubang tanam wajib bilangan bulat lebih dari 0',
+        'Kebun ini sudah punya plan/tanda terima distribusi. Alasan pencatatan wajib diisi',
+        'Evidence tanam wajib minimal 1', 'Tanda tangan wajib diisi', 'Isi minimal 1 jumlah (hidup, mati, atau tidak ditanam)']) {
+      expect(find.textContaining(m), findsWidgets, reason: m);
+    }
     expect(srv.created, isEmpty);
+    await _go(tester, 'lp');
+    expect(find.byKey(const Key('monevLp')), findsOneWidget);
+    expect(find.textContaining('Progres terakhir 40% (01/10/2026)'), findsOneWidget);
+    expect(find.text('Kegiatan yang dikerjakan wajib diisi'), findsOneWidget);
     // LP
     await tester.enterText(find.byKey(const Key('monevLpNotes')), 'bersih lahan');
     tester.widget<Slider>(find.byKey(const Key('monevLpPct'))).onChanged!(30);
     await tester.pumpAndSettle();
     expect(find.textContaining('Status tercatat: Sedang berjalan · lebih rendah dari progres terakhir (40%)'), findsOneWidget);
     // LT: jumlah, alasan, titik dari GPS (di dalam polygon)
+    await _go(tester, 'lt');
     await tester.enterText(find.byKey(const Key('monevLtN')), '816');
     await tester.enterText(find.byKey(const Key('monevLtReason')), 'hitung ulang');
     await tester.tap(find.byKey(const Key('monevLtGps')));
@@ -344,11 +377,13 @@ void main() {
     await tester.tap(find.byKey(const Key('monevLtMap')));
     await tester.pumpAndSettle();
     // VT: jumlah melebihi sisa -> pesan web
+    await _go(tester, 'vt');
     await tester.enterText(find.byKey(const Key('monevVtH_l2')), '31');
     await tester.tap(find.byKey(const Key('monevVtEvCam')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
+    await _send(tester);
+    expect(find.textContaining('Total 31 melebihi sisa 30'), findsWidgets);
+    await _go(tester, 'vt');
     expect(find.text('Total 31 melebihi sisa 30'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('monevVtH_l2')), '25');
     await tester.enterText(find.byKey(const Key('monevVtT_l2')), '2');
@@ -372,8 +407,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('monevVtSigOk')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
+    await _send(tester);
     expect(srv.created, hasLength(1));
     final p = (srv.created.single['payload_original'] as Map).cast<String, dynamic>();
     expect(p['sections'], ['lp', 'lt', 'vt']);
@@ -408,16 +442,19 @@ void main() {
     await tester.tap(find.byKey(const Key('monevSec_dmp')));
     await tester.tap(find.byKey(const Key('monevSec_util')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('step-gap')), findsNothing);
     // riwayat: tunas air terkunci, tidak bisa diisi
+    await _go(tester, 'dmp');
     expect(find.textContaining('Selesai 100% sejak 01/09/2026'), findsOneWidget);
     expect(find.byKey(const Key('monevActPct_PRES_WATER_SHOOT_PRUNING')), findsNothing);
     // bibit tidak muncul; kompos sisa 8 KG (10 - retur 2)
+    await _go(tester, 'util');
     expect(find.byKey(const Key('monevUt_l2')), findsNothing);
     expect(find.textContaining('sisa 8 KG'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
-    expect(find.text('Isi minimal satu aktivitas atau hama/penyakit teramati'), findsOneWidget);
-    expect(find.text('Pilih minimal 1 barang yang diterima.'), findsOneWidget);
+    await _send(tester);
+    expect(find.textContaining('Isi minimal satu aktivitas atau hama/penyakit teramati'), findsWidgets);
+    expect(find.textContaining('Pilih minimal 1 barang yang diterima.'), findsWidgets);
+    await _go(tester, 'dmp');
     // mulai berbuah tanpa evidence -> wajib foto
     await tester.tap(find.byKey(const Key('monevActChk_PRES_FRUITING_STARTED')));
     await tester.pumpAndSettle();
@@ -429,6 +466,7 @@ void main() {
     await tester.tap(find.byKey(const Key('monevPest_VSD')));
     await tester.pumpAndSettle();
     // pemanfaatan: qty melebihi sisa -> pesan web
+    await _go(tester, 'util');
     await tester.tap(find.byKey(const Key('monevUtChk_l1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('monevUtSt_l1')));
@@ -436,18 +474,18 @@ void main() {
     await tester.tap(find.text('Digunakan').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('monevUtQty_l1')), '9');
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
+    await _send(tester);
     expect(find.textContaining('Foto bukti wajib'), findsWidgets);
-    expect(find.text('Jumlah dimanfaatkan maksimal 8 KG (diterima - retur).'), findsOneWidget);
     expect(srv.created, isEmpty);
+    await _go(tester, 'util');
+    expect(find.text('Jumlah dimanfaatkan maksimal 8 KG (diterima - retur).'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('monevUtQty_l1')), '8');
     await tester.tap(find.byKey(const Key('monevUtCam_l1')));
     await tester.pumpAndSettle();
+    await _go(tester, 'kirim');
     await tester.tap(find.byKey(const Key('monevEvCamera')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('monevSend')));
-    await tester.pumpAndSettle();
+    await _send(tester);
     expect(srv.created, hasLength(1));
     final p = (srv.created.single['payload_original'] as Map).cast<String, dynamic>();
     expect(p['sections'], ['dmp', 'util']);
@@ -463,7 +501,8 @@ void main() {
 
   testWidgets('dari DOP Kerjakan: kebun, bagian preset, tanggal task terisi; bagian tak tersedia diberitahu', (tester) async {
     await _pump(tester, task: (kebunId: 'kb-d', sections: ['lp', 'vt', 'gap'], date: '2026-11-03'));
-    expect(find.byKey(const Key('monevLp')), findsOneWidget);
+    expect(find.byKey(const Key('step-lp')), findsOneWidget);
+    expect(find.byKey(const Key('step-vt')), findsOneWidget);
     expect(tester.widget<FilterChip>(find.byKey(const Key('monevSec_lp'))).selected, isTrue);
     expect(tester.widget<FilterChip>(find.byKey(const Key('monevSec_vt'))).selected, isTrue);
     expect(find.descendant(of: find.byKey(const Key('monevDate')), matching: find.text('2026-11-03')), findsOneWidget);
@@ -474,7 +513,20 @@ void main() {
 
   testWidgets('dari DOP Kerjakan: kebun tidak ada di HP -> pesan, form tidak dibuka', (tester) async {
     await _pump(tester, task: (kebunId: 'kb-x', sections: ['gap'], date: '2026-11-05'));
-    expect(find.text('Kebun task ini belum ada di HP. Perbarui data di beranda saat ada sinyal.'), findsOneWidget);
+    expect(find.text('Kebun ini belum ada di data Monev HP. Perbarui data di beranda saat ada sinyal.'), findsOneWidget);
     expect(find.byKey(const Key('monevSend')), findsNothing);
+  });
+
+  testWidgets('dari Peta kebun: kunjungan hari ini kebun itu langsung terbuka, bagian default', (tester) async {
+    await _pump(tester, kebunId: 'kb-p');
+    expect(find.byKey(const Key('step-umum')), findsOneWidget);
+    expect(find.byKey(const Key('step-gap')), findsOneWidget);
+    expect(find.byKey(const Key('monevSave')), findsOneWidget);
+  });
+
+  testWidgets('dari Peta kebun: kebun tidak ada di data Monev -> pesan', (tester) async {
+    await _pump(tester, kebunId: 'kb-x');
+    expect(find.textContaining('Kebun ini belum ada di data Monev HP'), findsOneWidget);
+    expect(find.byKey(const Key('step-umum')), findsNothing);
   });
 }
