@@ -5,7 +5,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'doc_slots.dart';
 import 'evidence.dart';
-import 'form_kit.dart' show EmptyState, FieldLabel, FormCard, KDateField, noKebunText;
+import 'form_kit.dart' show EmptyState, FieldLabel, FormCard, KDateField, SheetFrame, noKebunText;
 import 'gap.dart';
 import 'gap_view.dart';
 import 'kebun_geo.dart';
@@ -143,33 +143,9 @@ class _GapPageState extends State<GapPage> {
   }
 
   Future<void> _new() async {
-    var q = '';
-    final k = await showDialog<GapKebunContext>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) {
-      final ql = q.trim().toLowerCase();
-      final rows = [for (final k in widget.kebun) if (ql.isEmpty || k.label.toLowerCase().contains(ql)) k];
-      return AlertDialog(
-        title: const Text('Pilih kebun'),
-        contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        content: SizedBox(width: double.maxFinite, height: MediaQuery.of(c).size.height * .6, child: Column(children: [
-          TextField(key: const Key('gapKebunSearch'), onChanged: (v) => set(() => q = v),
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), isDense: true,
-                  hintText: 'Cari kode kebun / petani / kampung')),
-          const SizedBox(height: 6),
-          Expanded(child: rows.isEmpty
-              ? const Center(child: Text('Tidak ada kebun yang cocok.'))
-              : ListView(children: [
-                  for (final k in rows)
-                    ListTile(
-                      key: Key('kebun-${k.id}'), contentPadding: EdgeInsets.zero,
-                      onTap: () => Navigator.pop(c, k),
-                      title: Text(k.label),
-                      subtitle: Text('${k.hint}\n→ ${GapPackage.scopeLabels[gapScopeFor(k)]}'),
-                    ),
-                ])),
-        ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal'))],
-      );
-    }));
+    // Sama dengan pemilih kebun Kunjungan kebun (owner 2026-11-11): bottom sheet + cari + daftar.
+    final k = await showModalBottomSheet<GapKebunContext>(context: context, isScrollControlled: true,
+        builder: (_) => _GapKebunPicker(kebun: widget.kebun));
     if (k == null || !mounted) return;
     _startFor(k);
   }
@@ -473,3 +449,38 @@ class _GapPageState extends State<GapPage> {
 }
 
 String _ymd(DateTime t) => '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+/// Pemilih kebun GAP — tampilan sama dengan `_KebunPicker` Kunjungan kebun.
+class _GapKebunPicker extends StatefulWidget {
+  const _GapKebunPicker({required this.kebun});
+  final List<GapKebunContext> kebun;
+  @override
+  State<_GapKebunPicker> createState() => _GapKebunPickerState();
+}
+
+class _GapKebunPickerState extends State<_GapKebunPicker> {
+  String _q = '';
+  @override
+  Widget build(BuildContext context) {
+    final ql = _q.trim().toLowerCase();
+    final list = [for (final k in widget.kebun) if (ql.isEmpty || k.label.toLowerCase().contains(ql)) k];
+    return SheetFrame(title: 'Pilih kebun', child: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(key: const Key('gapKebunSearch'), onChanged: (v) => setState(() => _q = v),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari kode kebun / petani / kampung')),
+      const SizedBox(height: 8),
+      if (list.isEmpty)
+        const Padding(padding: EdgeInsets.all(20), child: Text('Tidak ada kebun yang cocok.', style: TextStyle(color: KC.muted)))
+      else
+        Flexible(child: ListView(shrinkWrap: true, children: [
+          for (final k in list)
+            ListTile(
+              key: Key('kebun-${k.id}'),
+              leading: const Icon(Icons.grass_outlined),
+              title: Text(k.label),
+              subtitle: Text('${k.stream} · ${GapPackage.scopeLabels[gapScopeFor(k)]}'),
+              onTap: () => Navigator.pop(context, k),
+            ),
+        ])),
+    ]));
+  }
+}
