@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 import 'acquisition_rules.dart' show ringAreaM2;
 
 import 'kebun_geo.dart';
+import 'kebun_pick.dart';
 import 'main.dart' show DraftStore;
 import 'polygon_editor.dart' show GeolocatorSource, GpsFix, LocationSource, LocationUnavailable;
 import 'theme.dart';
@@ -345,47 +346,21 @@ class _KebunMapPageState extends State<KebunMapPage> {
   }
 
   /// Daftar / cari kebun: urut jarak (bila lokasi ada) atau kode.
-  void _list() {
-    var q = '';
-    showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) {
-      final ql = q.trim().toLowerCase();
-      final rows = [
+  Future<void> _list() async {
+    final byId = {for (final k in _shown) k.id: k};
+    final id = await pickKebun(context,
+      items: [
         for (final k in _shown)
-          if (ql.isEmpty || k.code.toLowerCase().contains(ql) || k.petani.toLowerCase().contains(ql)
-              || (widget.kampungNames[k.kampungId] ?? '').toLowerCase().contains(ql)) k,
-      ];
-      final dist = {for (final k in rows) k.id: _dist(k)};
-      rows.sort((a, b) {
-        final da = dist[a.id], db = dist[b.id];
-        if (da != null && db != null) return da.compareTo(db);
-        return a.code.compareTo(b.code);
-      });
-      return SafeArea(child: SizedBox(height: MediaQuery.of(c).size.height * .8, child: Column(children: [
-        Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), child: TextField(
-          key: const Key('kebunQuery'), autofocus: false,
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari kode kebun, petani, kampung', isDense: true),
-          onChanged: (v) => set(() => q = v),
-        )),
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Text(
-            '${rows.length} kebun${_me == null ? '' : ' · urut dari yang terdekat'}${_mine ? ' · kampung saya' : ''}',
-            style: const TextStyle(fontSize: 12, color: KC.text2))),
-        Expanded(child: ListView.separated(
-          key: const Key('kebunListView'),
-          itemCount: rows.length, separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (_, i) {
-            final k = rows[i], d = dist[k.id];
-            return ListTile(
-              key: Key('kebunRow_${k.id}'), dense: true,
-              leading: CircleAvatar(radius: 7, backgroundColor: streamColor(k.stream)),
-              title: Text(k.code, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text([k.petani, widget.kampungNames[k.kampungId] ?? ''].where((s) => s.isNotEmpty).join(' · ')),
-              trailing: d == null ? null : Text(d == 0 ? 'di sini' : fmtDist(d), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: KC.blue)),
-              onTap: () { Navigator.pop(c); _focus(k); _info(k); },
-            );
-          },
-        )),
-      ])));
-    }));
+          KebunPickItem(id: k.id, code: k.code, stream: k.stream,
+              sub: [k.petani, widget.kampungNames[k.kampungId] ?? ''].where((s) => s.isNotEmpty).join(' · ')),
+      ],
+      dist: {for (final k in _shown) k.id: _dist(k)},
+      scopeNote: _mine ? ' · kampung saya' : '',
+    );
+    final k = byId[id];
+    if (k == null || !mounted) return;
+    _focus(k);
+    _info(k);
   }
 
   void _zoomTo(KbCluster c) {

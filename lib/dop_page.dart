@@ -7,6 +7,7 @@ import 'evidence.dart';
 import 'form_kit.dart';
 import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
+import 'kebun_pick.dart';
 import 'polygon_editor.dart' show LocationSource;
 import 'server.dart';
 import 'session.dart';
@@ -337,12 +338,10 @@ class _DopPageState extends State<DopPage> {
     if (on == null || t.kebunIds.isEmpty) return;
     var kid = t.kebunIds.first;
     if (t.kebunIds.length > 1) {
-      final k = await showModalBottomSheet<String>(context: context, isScrollControlled: true,
-          builder: (_) => SheetFrame(title: 'Pilih kebun · ${t.code}', child: ListView(shrinkWrap: true, children: [
-            for (final id in t.kebunIds)
-              ListTile(key: Key('dopPick_$id'), leading: const Icon(Icons.grass_outlined),
-                  title: Text(widget.kebunLabels[id] ?? 'Kebun'), onTap: () => Navigator.pop(context, id)),
-          ])));
+      final k = await pickKebun(context, title: 'Pilih kebun · ${t.code}', rowKey: (id) => 'dopPick_$id',
+        distances: kebunDistances(widget.store, widget.user.id, widget.location),
+        items: [for (final id in t.kebunIds) KebunPickItem.fromLabel(id, widget.kebunLabels[id] ?? 'Kebun')],
+      );
       if (k == null || !mounted) return;
       kid = k;
     }

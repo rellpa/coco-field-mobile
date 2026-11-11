@@ -201,7 +201,7 @@ void main() {
     expect(find.text('Belum ada draft GAP.'), findsOneWidget);
     await tester.tap(find.byKey(const Key('gapNew')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('PRESERVATION · GAP continuation Preservation'), findsOneWidget);
+    expect(find.textContaining('Petani Contoh B · GAP continuation Preservation'), findsOneWidget);
     await tester.tap(find.byKey(const Key('kebun-fx-kb-pres1')));
     await tester.pumpAndSettle();
     expect(find.textContaining('GAP continuation Preservation · GAP v'), findsOneWidget);

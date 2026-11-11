@@ -5,6 +5,7 @@ import 'evidence.dart';
 import 'form_kit.dart';
 import 'gap.dart';
 import 'gap_view.dart';
+import 'kebun_pick.dart';
 import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
 import 'monev.dart';
@@ -255,8 +256,20 @@ class _MonevPageState extends State<MonevPage> {
   }
 
   Future<void> _new() async {
-    final k = await showModalBottomSheet<MonevKebun>(context: context, isScrollControlled: true,
-        builder: (_) => _KebunPicker(kebun: widget.kebun, master: _master, user: widget.user));
+    final lim = monevHpStreamGate && monevLimited(widget.user.roles);
+    final m = _master;
+    final id = await pickKebun(context, rowKey: (id) => 'monevKebun_$id', queryKey: const Key('monevKebunSearch'),
+      distances: kebunDistances(widget.store, widget.user.id, widget.location),
+      items: [
+        for (final k in widget.kebun)
+          KebunPickItem.fromLabel(k.id, k.label, stream: k.stream, why:
+              m != null && !monevStreamOk(k.streamCurrent, m.team, lim)
+                  ? (m.team == null ? 'Anda belum masuk tim stream' : 'Di luar stream tim Anda')
+                  : k.avail.isEmpty ? 'Belum ada bagian Monev untuk stream ini'
+                  : !k.avail.any(monevSupported.contains) ? 'Bagian stream ini diisi lewat web' : ''),
+      ],
+    );
+    final k = widget.kebun.where((x) => x.id == id).firstOrNull;
     if (k == null || !mounted) return;
     final d = MonevDraft.create(k, today: _today, gapVersion: widget.gap?.versionNo ?? 0);
     d.sections = {for (final s in k.avail) if (monevSupported.contains(s) && (s != 'gap' || widget.gap != null)) s}.take(1).toSet();
@@ -351,47 +364,6 @@ class _MonevPageState extends State<MonevPage> {
         ]),
       ),
     );
-  }
-}
-
-class _KebunPicker extends StatefulWidget {
-  const _KebunPicker({required this.kebun, required this.master, required this.user});
-  final List<MonevKebun> kebun;
-  final MonevMaster? master;
-  final SessionUser user;
-  @override
-  State<_KebunPicker> createState() => _KebunPickerState();
-}
-
-class _KebunPickerState extends State<_KebunPicker> {
-  String _q = '';
-  @override
-  Widget build(BuildContext context) {
-    final lim = monevHpStreamGate && monevLimited(widget.user.roles);
-    final list = [for (final k in widget.kebun) if (k.label.toLowerCase().contains(_q.toLowerCase())) k];
-    return SheetFrame(title: 'Pilih kebun', child: Column(mainAxisSize: MainAxisSize.min, children: [
-      TextField(key: const Key('monevKebunSearch'), onChanged: (v) => setState(() => _q = v),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari kode kebun / petani / kampung')),
-      const SizedBox(height: 8),
-      if (list.isEmpty)
-        const Padding(padding: EdgeInsets.all(20), child: Text('Tidak ada kebun yang cocok.', style: TextStyle(color: KC.muted)))
-      else
-        Flexible(child: ListView(shrinkWrap: true, children: [
-          for (final k in list)
-            Builder(builder: (_) {
-              final ok = widget.master == null || monevStreamOk(k.streamCurrent, widget.master!.team, lim);
-              final why = !ok ? (widget.master!.team == null ? 'Anda belum masuk tim stream' : 'Di luar stream tim Anda')
-                  : k.avail.isEmpty ? 'Belum ada bagian Monev untuk stream ini'
-                  : !k.avail.any(monevSupported.contains) ? 'Bagian stream ini diisi lewat web' : '';
-              return ListTile(
-                key: Key('monevKebun_${k.id}'), enabled: why.isEmpty,
-                leading: const Icon(Icons.grass_outlined),
-                title: Text(k.label), subtitle: Text(why.isEmpty ? k.stream : '${k.stream} · $why'),
-                onTap: () => Navigator.pop(context, k),
-              );
-            }),
-        ])),
-    ]));
   }
 }
 
