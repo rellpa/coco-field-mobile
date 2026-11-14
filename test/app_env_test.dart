@@ -144,35 +144,64 @@ void main() {
       expect(srv.calls, isEmpty, reason: 'batal = tidak ada panggilan ke server demo');
     });
 
-    testWidgets('kode akses tersembunyi di balik 7 ketukan logo', (t) async {
+    testWidgets('pemilih server ada sebelum kolom login, demo butuh kode', (t) async {
       String? got;
-      await pumpShell(t, env: CocoEnv.prod, onUnlock: (c) async { got = c; return true; });
-      expect(find.byKey(const Key('demoCode')), findsNothing, reason: 'awal: tidak kelihatan');
-      for (var i = 0; i < 6; i++) {
-        await t.tap(find.byKey(const Key('loginLogo')));
-      }
+      await pumpShell(t, env: CocoEnv.prod, onUnlock: (c) async { got = c; return demoCodeOk(c); });
+      expect(find.byKey(const Key('serverChip')), findsOneWidget);
+      expect(find.text('PRODUKSI'), findsOneWidget);
+      // posisi: chip server di atas kolom akun
+      final chipY = t.getTopLeft(find.byKey(const Key('serverChip'))).dy;
+      final accY = t.getTopLeft(find.byKey(const Key('loginAccount'))).dy;
+      expect(chipY, lessThan(accY), reason: 'server harus dipilih sebelum isi akun');
+
+      await t.tap(find.byKey(const Key('serverChip')));
       await t.pumpAndSettle();
-      expect(find.byKey(const Key('demoCode')), findsNothing, reason: '6 ketukan belum cukup');
-      await t.tap(find.byKey(const Key('loginLogo')));
+      expect(find.byKey(const Key('server_demo')), findsOneWidget);
+      await t.tap(find.byKey(const Key('server_demo')));
       await t.pumpAndSettle();
-      expect(find.byKey(const Key('demoCode')), findsOneWidget);
+      expect(find.byKey(const Key('demoCodeDialog')), findsOneWidget, reason: 'demo wajib kode');
       await t.enterText(find.byKey(const Key('demoCode')), demoUnlockCode);
       await t.tap(find.byKey(const Key('demoCodeGo')));
       await t.pumpAndSettle();
       expect(got, demoUnlockCode);
     });
 
-    testWidgets('kode salah: pesan error, mode demo tidak terbuka', (t) async {
+    testWidgets('kode salah: pesan error, server tidak pindah', (t) async {
       await pumpShell(t, env: CocoEnv.prod, onUnlock: (c) async => demoCodeOk(c));
-      for (var i = 0; i < 7; i++) {
-        await t.tap(find.byKey(const Key('loginLogo')));
-      }
+      await t.tap(find.byKey(const Key('serverChip')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('server_demo')));
       await t.pumpAndSettle();
       await t.enterText(find.byKey(const Key('demoCode')), 'ngawur');
       await t.tap(find.byKey(const Key('demoCodeGo')));
       await t.pumpAndSettle();
-      expect(find.byKey(const Key('loginError')), findsOneWidget);
       expect(find.textContaining('Kode akses demo salah'), findsOneWidget);
+      expect(find.text('PRODUKSI'), findsOneWidget, reason: 'tetap produksi');
+    });
+
+    testWidgets('batal isi kode: tidak ada panggilan unlock', (t) async {
+      var called = 0;
+      await pumpShell(t, env: CocoEnv.prod, onUnlock: (c) async { called++; return true; });
+      await t.tap(find.byKey(const Key('serverChip')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('server_demo')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('demoCodeCancel')));
+      await t.pumpAndSettle();
+      expect(called, 0);
+    });
+
+    testWidgets('di mode demo: chip menampilkan DEMO dan bisa balik ke produksi', (t) async {
+      var exit = 0;
+      await pumpShell(t, env: CocoEnv.demo, onExit: () async => exit++, onUnlock: (c) async => true);
+      expect(find.text('DEMO'), findsWidgets);
+      await t.tap(find.byKey(const Key('serverChip')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('server_prod')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('demoExitGo')));
+      await t.pumpAndSettle();
+      expect(exit, 1);
     });
 
     testWidgets('akar app: env demo tersimpan -> strip tampil, keluar menyimpan produksi', (t) async {
@@ -218,13 +247,5 @@ void main() {
       expect(base.v[envStoreKey], 'prod');
     });
 
-    testWidgets('di mode demo sendiri, ketukan logo tidak membuka apa-apa', (t) async {
-      await pumpShell(t, onUnlock: (c) async => true);
-      for (var i = 0; i < 8; i++) {
-        await t.tap(find.byKey(const Key('loginLogo')));
-      }
-      await t.pumpAndSettle();
-      expect(find.byKey(const Key('demoCode')), findsNothing);
-    });
   });
 }

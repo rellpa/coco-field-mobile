@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_env.dart' show CocoEnv;
+
 /// Warna mode demo: amber, sengaja beda dari hijau COCO supaya kelihatan jelas.
 const demoInk = Color(0xFF7C2D12);
 const demoBg = Color(0xFFF59E0B);
@@ -62,6 +64,91 @@ class DemoBadge extends StatelessWidget {
     ]),
   );
 }
+
+/// Pilih server SEBELUM login (akun produksi & demo bisa berbeda).
+/// Demo tetap butuh kode akses supaya user lapangan tidak bisa masuk tanpa sengaja.
+/// Dipakai dialog (bukan bottom sheet) supaya dua pilihan selalu kelihatan, juga
+/// di layar pendek seperti jendela browser.
+Future<CocoEnv?> pickServer(BuildContext context, {required CocoEnv current}) => showDialog<CocoEnv>(
+      context: context,
+      builder: (c) => AlertDialog(
+        key: const Key('serverDialog'),
+        title: const Text('Pilih server'),
+        contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          _ServerTile(env: CocoEnv.prod, current: current, onTap: () => Navigator.pop(c, CocoEnv.prod)),
+          _ServerTile(env: CocoEnv.demo, current: current, onTap: () => Navigator.pop(c, CocoEnv.demo)),
+          const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: Align(alignment: Alignment.centerLeft,
+              child: Text('Mode demo butuh kode akses dari admin.', style: TextStyle(fontSize: 11.5, color: Colors.black54)))),
+        ]),
+        actions: [TextButton(key: const Key('serverCancel'), onPressed: () => Navigator.pop(c), child: const Text('Batal'))],
+      ),
+    );
+
+class _ServerTile extends StatelessWidget {
+  const _ServerTile({required this.env, required this.current, required this.onTap});
+  final CocoEnv env;
+  final CocoEnv current;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final demo = env == CocoEnv.demo;
+    final active = env == current;
+    return ListTile(
+      key: Key('server_${env.id}'),
+      onTap: onTap,
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: Icon(demo ? Icons.science_outlined : Icons.verified_user_outlined,
+          color: demo ? demoBg : const Color(0xFF0E7B45)),
+      title: Text(demo ? 'Demo (staging)' : 'Produksi', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+      subtitle: Text(demo ? 'Data uji untuk demo & pelatihan.' : 'Data asli kebun & petani.',
+          style: const TextStyle(fontSize: 11.5)),
+      trailing: active
+          ? const Icon(Icons.check_circle, size: 20)
+          : (demo ? const Icon(Icons.lock_outline, size: 16, color: Colors.black38) : null),
+    );
+  }
+}
+
+/// Tanya kode akses mode demo. Null = dibatalkan.
+Future<String?> askDemoCode(BuildContext context) =>
+    showDialog<String>(context: context, builder: (c) => const _CodeDialog());
+
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog();
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
+
+class _CodeDialogState extends State<_CodeDialog> {
+  // Controller dimiliki dialog ini: kalau di-dispose di luar, animasi tutup masih
+  // memakai TextField-nya dan melempar "TextEditingController used after dispose".
+  final _ctl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const Key('demoCodeDialog'),
+    icon: const Icon(Icons.science_outlined, color: demoBg, size: 30),
+    title: const Text('Kode akses demo'),
+    content: TextField(key: const Key('demoCode'), controller: _ctl, autofocus: true, autocorrect: false,
+        onSubmitted: (v) => Navigator.pop(context, v),
+        decoration: const InputDecoration(hintText: 'Kode dari admin', isDense: true)),
+    actions: [
+      TextButton(key: const Key('demoCodeCancel'), onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+      FilledButton(key: const Key('demoCodeGo'), onPressed: () => Navigator.pop(context, _ctl.text),
+          child: const Text('Buka')),
+    ],
+  );
+}
+
 
 /// Konfirmasi sebelum login ke server demo: bikin orang tidak "kepeleset".
 Future<bool> confirmDemoLogin(BuildContext context) async {

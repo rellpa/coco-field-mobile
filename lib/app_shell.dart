@@ -126,7 +126,9 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _onLogin(String account, String password) async {
-    if (widget.env == CocoEnv.demo && !await confirmDemoLogin(context)) return;
+    if (widget.env == CocoEnv.demo) {
+      if (!await confirmDemoLogin(context)) return;
+    }
     final (token, user) = await _api.signIn(account, password);
     if (!user.roles.any(submitterRoles.contains)) {
       await _api.signOut();
@@ -268,7 +270,10 @@ class _AppShellState extends State<AppShell> {
   Widget _content() {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final s = _session;
-    if (s == null) return LoginPage(onLogin: _onLogin, env: widget.env, onUnlockDemo: widget.onUnlockDemo);
+    if (s == null) {
+      return LoginPage(onLogin: _onLogin, env: widget.env,
+          onUnlockDemo: widget.onUnlockDemo, onExitDemo: widget.onExitDemo);
+    }
     final b = _data;
     return HomePage(
       owner: 'u${s.user.id}', store: widget.store,
@@ -286,7 +291,7 @@ class _AppShellState extends State<AppShell> {
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, required this.onLogin, this.account = '', this.popOnSuccess = false, this.install,
-      this.env = CocoEnv.prod, this.onUnlockDemo});
+      this.env = CocoEnv.prod, this.onUnlockDemo, this.onExitDemo});
   final Future<void> Function(String account, String password) onLogin;
   /// Ajakan pasang di layar utama (web HP). Null = deteksi dari browser.
   final InstallSupport? install;
@@ -294,8 +299,10 @@ class LoginPage extends StatefulWidget {
   final bool popOnSuccess;
   /// Server aktif (demo = tampilkan badge besar + strip).
   final CocoEnv env;
-  /// Buka mode demo dengan kode akses. Null = tidak bisa dibuka (web/tes).
+  /// Buka mode demo dengan kode akses. Null = tidak bisa dibuka (web rilis/tes).
   final Future<bool> Function(String code)? onUnlockDemo;
+  /// Kembali ke produksi (dipanggil dari pemilih server saat sedang di demo).
+  final Future<void> Function()? onExitDemo;
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -307,34 +314,27 @@ class _LoginPageState extends State<LoginPage> {
   bool _hide = true;
   String _error = '';
   late final InstallSupport _inst = widget.install ?? InstallSupport.detect();
-  // Kode akses mode demo: tersembunyi di balik ketukan logo (owner 2026-11-14).
-  int _logoHits = 0;
-  bool _showCode = false;
-  final _code = TextEditingController();
-  bool _unlocking = false;
-
   @override
   void dispose() {
-    _account.dispose(); _password.dispose(); _code.dispose();
+    _account.dispose(); _password.dispose();
     super.dispose();
   }
 
-  void _tapLogo() {
-    if (!envSwitchable || widget.onUnlockDemo == null || widget.env == CocoEnv.demo) return;
-    _logoHits++;
-    if (_logoHits >= 7 && !_showCode) setState(() => _showCode = true);
-  }
-
-  Future<void> _unlock() async {
-    if (_unlocking) return;
-    setState(() { _unlocking = true; });
-    final ok = await widget.onUnlockDemo!(_code.text);
-    if (!mounted) return;
-    setState(() {
-      _unlocking = false;
-      if (!ok) _error = 'Kode akses demo salah.';
-    });
-    _code.clear();
+  /// Pilih server SEBELUM mengisi akun (owner 2026-11-14): akun produksi dan demo
+  /// bisa berbeda, jadi server harus jelas lebih dulu. Mode demo tetap butuh kode.
+  Future<void> _changeServer() async {
+    final target = await pickServer(context, current: widget.env);
+    if (!mounted || target == null || target == widget.env) return;
+    if (target == CocoEnv.demo) {
+      final code = await askDemoCode(context);
+      if (!mounted || code == null) return;
+      final ok = await widget.onUnlockDemo?.call(code) ?? false;
+      if (!mounted) return;
+      if (!ok) setState(() => _error = 'Kode akses demo salah, server tidak diganti.');
+    } else {
+      if (!await confirmExitDemo(context)) return;
+      await widget.onExitDemo?.call();
+    }
   }
 
   Future<void> _go() async {
@@ -361,13 +361,10 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.white,
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(24, 48, 24, 24), children: [
-      Align(alignment: Alignment.centerLeft, child: GestureDetector(key: const Key('loginLogo'), onTap: _tapLogo,
-          child: ClipRRect(borderRadius: BorderRadius.circular(16),
-              child: Image.asset('assets/app_icon.png', width: 64, height: 64)))),
+      Align(alignment: Alignment.centerLeft, child: ClipRRect(borderRadius: BorderRadius.circular(16),
+          child: Image.asset('assets/app_icon.png', width: 64, height: 64))),
       const SizedBox(height: 20),
-      // Judul ikut bisa diketuk: di web ikon belum tampil, jadi ini pintu daruratnya.
-      GestureDetector(key: const Key('loginLogoTitle'), onTap: _tapLogo,
-          child: const Text('COCO', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: KC.text))),
+      const Text('COCO', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: KC.text)),
       const SizedBox(height: 4),
       Text(widget.env == CocoEnv.demo ? 'Masuk ke SERVER DEMO.' : 'Masuk dengan akun NocoBase kamu.',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
@@ -377,25 +374,28 @@ class _LoginPageState extends State<LoginPage> {
         const SizedBox(height: 10),
         const Text(demoLoginHint, style: TextStyle(fontSize: 12, color: KC.text2)),
       ],
-      if (_showCode) ...[
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: KC.bg, borderRadius: BorderRadius.circular(10)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Kode akses mode demo', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: TextField(key: const Key('demoCode'), controller: _code, autocorrect: false,
-                  decoration: const InputDecoration(hintText: 'Kode dari admin', isDense: true))),
-              const SizedBox(width: 8),
-              FilledButton(key: const Key('demoCodeGo'), onPressed: _unlocking ? null : _unlock,
-                  child: const Text('Buka')),
-            ]),
-          ]),
-        ),
+      if (envSwitchable) ...[
+        const SizedBox(height: 20),
+        Row(children: [
+          const Text('Server', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: KC.text2)),
+          const SizedBox(width: 10),
+          OutlinedButton.icon(
+            key: const Key('serverChip'),
+            onPressed: _changeServer,
+            icon: Icon(widget.env == CocoEnv.demo ? Icons.science_outlined : Icons.dns_outlined,
+                size: 16, color: widget.env == CocoEnv.demo ? demoInk : null),
+            style: OutlinedButton.styleFrom(
+                foregroundColor: widget.env == CocoEnv.demo ? demoInk : KC.text,
+                backgroundColor: widget.env == CocoEnv.demo ? demoBg.withValues(alpha: 0.25) : null,
+                side: BorderSide(color: widget.env == CocoEnv.demo ? demoBg : KC.border),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 36), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            label: Text(widget.env.label.toUpperCase(),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, letterSpacing: 0.4)),
+          ),
+        ]),
       ],
-      const SizedBox(height: 28),
+      const SizedBox(height: 20),
       TextField(key: const Key('loginAccount'), controller: _account, autocorrect: false,
           keyboardType: TextInputType.emailAddress, textInputAction: TextInputAction.next,
           decoration: const InputDecoration(labelText: 'Email atau nama pengguna')),
