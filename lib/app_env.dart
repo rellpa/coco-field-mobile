@@ -19,15 +19,18 @@ enum CocoEnv {
 }
 
 const _stgBase = 'https://noco-scm-stg.beraucoal.co.id/api';
+const _prodBase = 'https://noco-scm.beraucoal.co.id/api';
 const _isWeb = bool.fromEnvironment('dart.library.js_interop');
 
 /// Uji lokal: buka mode demo di web juga. Hanya untuk build uji (bukan rilis web);
 /// base demo di web berupa path `demo-api` yang diproksikan server lokal ke staging.
 const _allowWebDemo = bool.fromEnvironment('ALLOW_WEB_DEMO');
 
-/// Base normal. Rilis APK: `--dart-define=API_BASE=https://noco-scm.beraucoal.co.id/api`.
+/// Base normal. Default APK = **produksi** (fail-safe: build tanpa define tetap
+/// tidak menembak staging). Build uji/dev yang memang mau staging harus eksplisit:
+/// `--dart-define=API_BASE=https://noco-scm-stg.beraucoal.co.id/api`.
 /// Web (PWA): `api` = origin sendiri, diteruskan reverse proxy ke NocoBase.
-const prodBaseUrl = String.fromEnvironment('API_BASE', defaultValue: _isWeb ? 'api' : _stgBase);
+const prodBaseUrl = String.fromEnvironment('API_BASE', defaultValue: _isWeb ? 'api' : _prodBase);
 
 /// Base mode demo: selalu staging, tidak pernah bisa diubah dari UI.
 /// Di web hanya dipakai build uji (`ALLOW_WEB_DEMO`), lewat path `demo-api`.

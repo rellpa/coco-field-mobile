@@ -11,10 +11,17 @@ V=$(grep -E '^version:' pubspec.yaml | awk '{print $2}'); VER=${V%+*}; BUILD=${V
 grep -q "appVersion = '$VER'" lib/app_update.dart && grep -q "appBuild = $BUILD;" lib/app_update.dart \
   || { echo "lib/app_update.dart tidak sama dengan pubspec ($V)"; exit 1; }
 BASE="https://github.com/$REPO/releases/latest/download"
+PROD_API="https://noco-scm.beraucoal.co.id/api"
 flutter test
-flutter build apk --release --dart-define=COCO_UPDATE_URL="$BASE"
+# APK rilis WAJIB menembak produksi; staging hanya lewat mode demo (kode akses).
+flutter build apk --release --dart-define=API_BASE="$PROD_API" --dart-define=COCO_UPDATE_URL="$BASE"
 OUT=build/gh_release; rm -rf "$OUT"; mkdir -p "$OUT"
 cp build/app/outputs/flutter-apk/app-release.apk "$OUT/coco.apk"
+# Bukti base produksi benar-benar ikut terkompilasi (bukan cuma niat di skrip).
+if ! unzip -p "$OUT/coco.apk" lib/arm64-v8a/libapp.so | strings | grep -qF "noco-scm.beraucoal.co.id"; then
+  echo "API_BASE produksi tidak ditemukan di APK — batal rilis"; exit 1
+fi
+echo "cek base produksi: ok"
 python3 - "$VER" "$BUILD" "$MIN" "$NOTES" "https://github.com/$REPO/releases/download/v$VER/coco.apk" > "$OUT/version.json" <<'EOF'
 import json, sys
 v, b, m, n, url = sys.argv[1:]
