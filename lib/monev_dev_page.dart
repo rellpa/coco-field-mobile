@@ -50,6 +50,10 @@ class _DevSectionsState extends State<DevSections> {
   void _set(VoidCallback f) => widget.onChanged(f);
   bool _gps = false, _map = false;
   String _gpsMsg = '';
+  /// Halaman daftar titik LT (10 per halaman, sama dengan web PTS_PAGE).
+  int _ptPage = 1;
+  /// Filter daftar titik: hanya yang di luar polygon.
+  bool _ptOutOnly = false;
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +231,10 @@ class _DevSectionsState extends State<DevSections> {
             hint: 'mis. hitung ulang setelah lahan diperluas'),
       _err('lt_reason'),
       _text('monevLtNotes', 'Catatan', u.notes, devLen.notes, (v) => u.notes = v),
-      const FieldLabel('Titik lubang tanam', optional: true),
+      FieldLabel('Titik lubang tanam (${d.lt.pts.isEmpty ? 'belum ada' : '${d.lt.pts.length} titik'})', optional: true),
+      const Padding(padding: EdgeInsets.only(bottom: 8), child: Text(
+          'Isi dengan berjalan ke tiap lubang lalu tekan "Lokasi saya", atau ketuk peta. Nomor titik mengikuti urutan penandaan; angka lintang/bujur hanya tampilan (tidak bisa diketik).',
+          style: TextStyle(fontSize: 11.5, color: KC.muted))),
       Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
         OutlinedButton.icon(key: const Key('monevLtMap'), onPressed: () => setState(() => _map = !_map),
             icon: const Icon(Icons.map_outlined), label: Text(_map ? 'Tutup peta' : 'Tandai di peta')),
@@ -286,12 +293,15 @@ class _DevSectionsState extends State<DevSections> {
         MarkerLayer(markers: [
           for (var i = 0; i < u.pts.length; i++)
             Marker(
-              point: LatLng(u.pts[i][1], u.pts[i][0]), width: 20, height: 20,
+              point: LatLng(u.pts[i][1], u.pts[i][0]), width: i + 1 > 99 ? 30 : 22, height: 22,
               child: GestureDetector(
                 key: Key('monevLtPt_$i'),
-                onTap: ro ? null : () => _set(() => u.pts = [for (var j = 0; j < u.pts.length; j++) if (j != i) u.pts[j]]),
-                child: Container(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2),
-                    color: rings != null && !devInGeo(u.pts[i], rings) ? KC.error : const Color(0xFF6B4FBB))),
+                onTap: ro ? null : () => _delPt(i),
+                child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(11), border: Border.all(color: Colors.white, width: 2),
+                        color: rings != null && !devInGeo(u.pts[i], rings) ? KC.error : const Color(0xFF6B4FBB)),
+                    child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
               ),
             ),
         ]),
@@ -299,32 +309,98 @@ class _DevSectionsState extends State<DevSections> {
     );
   }
 
+  /// Hapus satu titik (nomor halaman ikut dijaga).
+  void _delPt(int i) => _set(() {
+    d.lt.pts = [for (var j = 0; j < d.lt.pts.length; j++) if (j != i) d.lt.pts[j]];
+    final pages = _ptPages;
+    if (_ptPage > pages) _ptPage = pages;
+  });
+
+  int get _ptPages {
+    final n = _ptIdx.length;
+    return n <= devPtsPage ? 1 : ((n + devPtsPage - 1) ~/ devPtsPage);
+  }
+
+  /// Indeks titik yang ditampilkan (semua, atau hanya yang di luar polygon).
+  List<int> get _ptIdx {
+    final pts = d.lt.pts;
+    final rings = m?.rings;
+    return [
+      for (var i = 0; i < pts.length; i++)
+        if (!_ptOutOnly || (rings != null && !devInGeo(pts[i], rings))) i
+    ];
+  }
+
+  /// Daftar titik: 10 per halaman + nomor · lintang · bujur (baca saja) · status · hapus.
   Widget _ptList(List<List<List<List<double>>>>? rings) {
-    final u = d.lt;
-    const show = 20;
-    final from = u.pts.length > show ? u.pts.length - show : 0;
+    final outN = devOutCount(d.lt.pts, rings);
+    final idx = _ptIdx;
+    final pages = _ptPages;
+    final pg = _ptPage > pages ? pages : _ptPage;
+    final from = (pg - 1) * devPtsPage;
+    final view = idx.skip(from).take(devPtsPage).toList();
+    const mono = TextStyle(fontSize: 12, fontFamily: 'monospace');
+    Widget head(String t, {int? w, bool right = false}) => SizedBox(width: w?.toDouble(),
+        child: Text(t, textAlign: right ? TextAlign.right : TextAlign.left, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: KC.muted)));
     return Container(
       key: const Key('monevLtPtList'),
-      margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(border: Border.all(color: KC.line), borderRadius: BorderRadius.circular(8)),
       child: Column(children: [
-        if (from > 0) Padding(padding: const EdgeInsets.all(4), child: Text('$from titik lebih awal tidak ditampilkan', style: const TextStyle(fontSize: 11, color: KC.muted))),
-        for (var i = from; i < u.pts.length; i++)
-          Row(children: [
-            SizedBox(width: 30, child: Text('${i + 1}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-                color: rings != null && !devInGeo(u.pts[i], rings) ? KC.error : KC.text2))),
-            Expanded(child: Text('${u.pts[i][1].toStringAsFixed(6)}, ${u.pts[i][0].toStringAsFixed(6)}', style: const TextStyle(fontSize: 12, fontFamily: 'monospace'))),
-            if (rings != null) Text(devInGeo(u.pts[i], rings) ? 'Di dalam' : 'Di luar',
-                style: TextStyle(fontSize: 11, color: devInGeo(u.pts[i], rings) ? KC.green : KC.error)),
-            if (!ro)
-              IconButton(key: Key('monevLtPtDel_$i'), tooltip: 'Hapus titik ${i + 1}', iconSize: 18, visualDensity: VisualDensity.compact,
-                  onPressed: () => _set(() => u.pts = [for (var j = 0; j < u.pts.length; j++) if (j != i) u.pts[j]]), icon: const Icon(Icons.close)),
-          ]),
-        if (!ro && u.pts.length > 1)
-          Align(alignment: Alignment.centerRight, child: TextButton(key: const Key('monevLtPtClear'),
-              onPressed: () => _set(() => u.pts = []), child: Text('Hapus semua ${u.pts.length} titik', style: const TextStyle(color: KC.error)))),
+        Container(padding: const EdgeInsets.fromLTRB(10, 7, 10, 7), decoration: const BoxDecoration(color: Color(0xFFFAFBFC), borderRadius: BorderRadius.vertical(top: Radius.circular(8))),
+            child: Row(children: [head('#', w: 34), const SizedBox(width: 6), Expanded(child: Row(children: [
+              head('Lintang'), const Spacer(), head('Bujur'), const SizedBox(width: 8), head('Status', w: 52), const SizedBox(width: 34)])),
+            ])),
+        for (final i in view) Builder(builder: (_) {
+          final p = d.lt.pts[i];
+          final bad = rings != null && !devInGeo(p, rings);
+          return Container(
+            padding: const EdgeInsets.fromLTRB(10, 3, 4, 3),
+            decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFFEEF1F5)))),
+            child: Row(children: [
+              Container(width: 30, height: 20, alignment: Alignment.center,
+                  decoration: BoxDecoration(color: bad ? KC.error : const Color(0xFF6B4FBB), borderRadius: BorderRadius.circular(10)),
+                  child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700))),
+              const SizedBox(width: 6),
+              Expanded(child: Text('${p[1].toStringAsFixed(6)}   ${p[0].toStringAsFixed(6)}', style: mono, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              if (rings != null)
+                SizedBox(width: 52, child: Text(bad ? 'Di luar' : 'Di dalam', style: TextStyle(fontSize: 11, color: bad ? KC.error : KC.green))),
+              SizedBox(width: 34, child: ro ? const SizedBox() : IconButton(key: Key('monevLtPtDel_$i'), tooltip: 'Hapus titik ${i + 1}',
+                  iconSize: 17, visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, constraints: const BoxConstraints(),
+                  onPressed: () => _delPt(i), icon: const Icon(Icons.close))),
+            ]),
+          );
+        }),
+        Container(padding: const EdgeInsets.fromLTRB(10, 5, 6, 5), decoration: const BoxDecoration(color: Color(0xFFFAFBFC), borderRadius: BorderRadius.vertical(bottom: Radius.circular(8))),
+            child: Row(children: [
+          if (outN > 0)
+            GestureDetector(key: const Key('monevLtPtFilter'), onTap: () => setState(() { _ptOutOnly = !_ptOutOnly; _ptPage = 1; }),
+                child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(
+                    color: _ptOutOnly ? KC.errorSoft : Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: _ptOutOnly ? KC.error : KC.line)),
+                    child: Text(_ptOutOnly ? 'Di luar ($outN)' : 'Semua titik', style: TextStyle(fontSize: 11, color: _ptOutOnly ? KC.error : KC.text2)))),
+          const Spacer(),
+          Text(idx.isEmpty ? 'tidak ada' : '${from + 1}–${(from + view.length)} dari ${idx.length}', style: const TextStyle(fontSize: 11, color: KC.muted)),
+          IconButton(key: const Key('monevLtPtPrev'), iconSize: 18, visualDensity: VisualDensity.compact, tooltip: 'Halaman sebelumnya',
+              onPressed: pg <= 1 ? null : () => setState(() => _ptPage = pg - 1), icon: const Icon(Icons.chevron_left)),
+          Text('$pg/$pages', style: const TextStyle(fontSize: 11, color: KC.text2)),
+          IconButton(key: const Key('monevLtPtNext'), iconSize: 18, visualDensity: VisualDensity.compact, tooltip: 'Halaman berikutnya',
+              onPressed: pg >= pages ? null : () => setState(() => _ptPage = pg + 1), icon: const Icon(Icons.chevron_right)),
+          if (!ro) TextButton(key: const Key('monevLtPtClear'), style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: Size.zero),
+              onPressed: () => _clearPts(), child: const Text('Hapus semua', style: TextStyle(fontSize: 11.5, color: KC.error))),
+        ])),
       ]),
     );
+  }
+
+  Future<void> _clearPts() async {
+    final n = d.lt.pts.length;
+    if (n == 0) return;
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: Text('Hapus semua $n titik?'), content: const Text('Titik yang sudah ditandai akan dihapus dari isian ini.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+        TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Hapus semua', style: TextStyle(color: KC.error)))]));
+    if (ok != true) return;
+    _set(() { d.lt.pts = []; _ptPage = 1; _ptOutOnly = false; });
   }
 
   /* ---------------- VT ---------------- */

@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 import 'server.dart';
 
 /// Versi app ini. HARUS sama dengan `version:` di pubspec.yaml (dijaga test/app_update_test.dart).
-const appVersion = '1.2.9';
+const appVersion = '1.2.10';
 const appBuild = 12;
 
 /// Rilis publik lewat GitHub Releases (owner 2026-11-10). `releases/latest/download/<file>` selalu

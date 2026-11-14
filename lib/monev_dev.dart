@@ -19,6 +19,8 @@ final _dayRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 const devLen = (notes: 1000, ev: 300, reason: 500, signer: 120, why: 300);
 const devEvMax = 5;
 const ltMaxPts = 5000;
+/// Titik lubang tanam per halaman daftar (sama dengan web `PTS_PAGE`).
+const devPtsPage = 10;
 const lpTargetDays = 60;
 const vtCond = [('OK', 'Baik'), ('PARTIAL', 'Sebagian'), ('NEEDS_REVIEW', 'Perlu dicek'), ('NOT_AS_EXPECTED', 'Tidak sesuai')];
 const vtWhy = [('RUSAK', 'Rusak'), ('MATI_SEBELUM_TANAM', 'Mati sebelum tanam'), ('HILANG', 'Hilang'), ('OTHER', 'Lainnya')];
