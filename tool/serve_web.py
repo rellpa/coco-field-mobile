@@ -4,9 +4,10 @@
   python3 tool/serve_web.py [port] [upstream] [root]
   default: 8770, https://noco-scm-stg.beraucoal.co.id, build/web
 
-Path /demo-api/* diteruskan ke <upstream>/api/* — dipakai build uji web dengan
-mode demo (--dart-define=ALLOW_WEB_DEMO=true) supaya dua "server" bisa dicoba
-dari satu origin tanpa CORS.
+Path /demo-api/* diteruskan ke <upstream>/api/* (staging) — dipakai mode demo
+(kode DEMO) supaya dua "server" bisa dicoba dari satu origin tanpa CORS.
+Kalau env COCO_PROD_UP diisi, /api/* diteruskan ke sana (produksi); kalau kosong
+/api/* ikut <upstream> seperti dulu (enak buat dev lokal).
 
 Kenapa proxy: NocoBase menolak sign-in dari origin lain ("Invalid sign-in origin"),
 dan browser selalu mengirim header Origin. Proxy mengganti Origin/Referer dengan
@@ -19,6 +20,8 @@ import http.server, os, sys, urllib.request, urllib.error
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
 UP = (sys.argv[2] if len(sys.argv) > 2 else 'https://noco-scm-stg.beraucoal.co.id').rstrip('/')
 ROOT = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else os.path.join(os.path.dirname(__file__), '..', 'build', 'web')
+# Produksi: kalau diisi, /api/* ke sini; /demo-api/* tetap ke UP (staging).
+PROD = (os.environ.get('COCO_PROD_UP') or '').rstrip('/')
 HOP = {'host', 'origin', 'referer', 'connection', 'accept-encoding', 'content-length', 'transfer-encoding'}
 
 class H(http.server.SimpleHTTPRequestHandler):
@@ -28,11 +31,14 @@ class H(http.server.SimpleHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get('Content-Length') or 0)) or None
         path = self.path
         if path.startswith('/demo-api/'):
+            up = UP
             path = '/api/' + path[len('/demo-api/'):]
-        req = urllib.request.Request(UP + path, data=body, method=self.command)
+        else:
+            up = PROD or UP
+        req = urllib.request.Request(up + path, data=body, method=self.command)
         for k, v in self.headers.items():
             if k.lower() not in HOP: req.add_header(k, v)
-        req.add_header('Origin', UP); req.add_header('Referer', UP + '/')
+        req.add_header('Origin', up); req.add_header('Referer', up + '/')
         try:
             r = urllib.request.urlopen(req, timeout=60); code, hdrs, data = r.status, r.headers, r.read()
         except urllib.error.HTTPError as e:
@@ -62,5 +68,5 @@ class H(http.server.SimpleHTTPRequestHandler):
                 self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 
-print(f'PWA: http://localhost:{PORT}/  ·  /api → {UP}  ·  /demo-api → {UP}/api  ·  root {ROOT}')
+print(f'PWA: http://localhost:{PORT}/  ·  /api → {PROD or UP}  ·  /demo-api → {UP}/api  ·  root {ROOT}')
 http.server.ThreadingHTTPServer(('0.0.0.0', PORT), H).serve_forever()
