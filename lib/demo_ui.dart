@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app_env.dart' show CocoEnv;
+import 'app_env.dart' show CocoEnv, demoUnlockCode;
 
 /// Warna mode demo: amber, sengaja beda dari hijau COCO supaya kelihatan jelas.
 const demoInk = Color(0xFF7C2D12);
@@ -78,8 +78,9 @@ Future<CocoEnv?> pickServer(BuildContext context, {required CocoEnv current}) =>
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           _ServerTile(env: CocoEnv.prod, current: current, onTap: () => Navigator.pop(c, CocoEnv.prod)),
           _ServerTile(env: CocoEnv.demo, current: current, onTap: () => Navigator.pop(c, CocoEnv.demo)),
-          const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: Align(alignment: Alignment.centerLeft,
-              child: Text('Mode demo butuh kode akses dari admin.', style: TextStyle(fontSize: 11.5, color: Colors.black54)))),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Align(alignment: Alignment.centerLeft,
+              child: Text('Mode demo butuh kode akses: $demoUnlockCode',
+                  key: const Key('demoCodeInfo'), style: const TextStyle(fontSize: 11.5, color: Colors.black54)))),
         ]),
         actions: [TextButton(key: const Key('serverCancel'), onPressed: () => Navigator.pop(c), child: const Text('Batal'))],
       ),
@@ -138,9 +139,15 @@ class _CodeDialogState extends State<_CodeDialog> {
     key: const Key('demoCodeDialog'),
     icon: const Icon(Icons.science_outlined, color: demoBg, size: 30),
     title: const Text('Kode akses demo'),
-    content: TextField(key: const Key('demoCode'), controller: _ctl, autofocus: true, autocorrect: false,
-        onSubmitted: (v) => Navigator.pop(context, v),
-        decoration: const InputDecoration(hintText: 'Kode dari admin', isDense: true)),
+    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      TextField(key: const Key('demoCode'), controller: _ctl, autofocus: true, autocorrect: false,
+          onSubmitted: (v) => Navigator.pop(context, v),
+          decoration: const InputDecoration(hintText: 'Ketik kode di sini', isDense: true)),
+      const SizedBox(height: 10),
+      Text('Kode mode demo: $demoUnlockCode',
+          key: const Key('demoCodeHint'),
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: demoInk)),
+    ]),
     actions: [
       TextButton(key: const Key('demoCodeCancel'), onPressed: () => Navigator.pop(context), child: const Text('Batal')),
       FilledButton(key: const Key('demoCodeGo'), onPressed: () => Navigator.pop(context, _ctl.text),

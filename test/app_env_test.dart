@@ -160,6 +160,9 @@ void main() {
       await t.tap(find.byKey(const Key('server_demo')));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('demoCodeDialog')), findsOneWidget, reason: 'demo wajib kode');
+      // Owner 2026-11-15: kode ditulis langsung di modal supaya tidak perlu tanya admin.
+      expect(find.byKey(const Key('demoCodeHint')), findsOneWidget);
+      expect(find.textContaining(demoUnlockCode), findsWidgets);
       await t.enterText(find.byKey(const Key('demoCode')), demoUnlockCode);
       await t.tap(find.byKey(const Key('demoCodeGo')));
       await t.pumpAndSettle();
