@@ -213,7 +213,7 @@ class AcquisitionDraft {
 /// peringatan, dan mati sendiri setelah [demoMaxAge] atau bila `version.json`
 /// mengirim `demo_allowed: false`.
 class CocoaFieldApp extends StatefulWidget {
-  const CocoaFieldApp({super.key, this.transport, this.store, this.now});
+  const CocoaFieldApp({super.key, this.transport, this.store, this.now, this.demoAllowedCheck});
 
   /// Transport tetap (tes/e2e). Null = dibuat dari env aktif.
   final ApiTransport? transport;
@@ -222,6 +222,9 @@ class CocoaFieldApp extends StatefulWidget {
   final DraftStore? store;
 
   final DateTime Function()? now;
+
+  /// Cek kill switch (`version.json` → `demo_allowed`). Null = baca file rilis.
+  final Future<bool> Function()? demoAllowedCheck;
 
   @override
   State<CocoaFieldApp> createState() => _CocoaFieldAppState();
@@ -245,7 +248,7 @@ class _CocoaFieldAppState extends State<CocoaFieldApp> {
       final since = await readEnvSince(_base);
       if (since != null && demoExpired(since, _now().toUtc())) env = CocoEnv.prod;
       // Kill switch rilis (offline / file rusak = tetap boleh).
-      if (env == CocoEnv.demo && await _demoAllowed()) env = CocoEnv.prod;
+      if (env == CocoEnv.demo && !await _demoAllowed()) env = CocoEnv.prod;
       if (env == CocoEnv.prod) await writeEnv(_base, CocoEnv.prod);
     }
     if (!mounted) return;
@@ -254,6 +257,8 @@ class _CocoaFieldAppState extends State<CocoaFieldApp> {
 
   /// `demo_allowed` dibaca dari `version.json` yang sama dengan cek update.
   Future<bool> _demoAllowed() async {
+    final cek = widget.demoAllowedCheck;
+    if (cek != null) return cek();
     if (updateBaseUrl.isEmpty) return true;
     try {
       final r = await HttpApiTransport(updateBaseUrl, timeout: const Duration(seconds: 8)).send('GET', 'version.json');

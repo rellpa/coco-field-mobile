@@ -1,7 +1,7 @@
 import 'package:coco/app_env.dart';
 import 'package:coco/app_shell.dart';
 import 'package:coco/dop.dart';
-import 'package:coco/main.dart' show DraftStore;
+import 'package:coco/main.dart' show CocoaFieldApp, DraftStore;
 import 'package:coco/server.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -173,6 +173,49 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(const Key('loginError')), findsOneWidget);
       expect(find.textContaining('Kode akses demo salah'), findsOneWidget);
+    });
+
+    testWidgets('akar app: env demo tersimpan -> strip tampil, keluar menyimpan produksi', (t) async {
+      final base = _Store();
+      await writeEnv(base, CocoEnv.demo, now: DateTime.utc(2026, 11, 14, 1));
+      await t.pumpWidget(CocoaFieldApp(store: base, transport: _Srv(), now: () => DateTime.utc(2026, 11, 14, 9)));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('demoBar')), findsOneWidget, reason: 'boot harus membaca env tersimpan');
+      await t.tap(find.byKey(const Key('demoExit')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('demoExitGo')));
+      await t.pumpAndSettle();
+      expect(base.v[envStoreKey], 'prod');
+      expect(find.byKey(const Key('demoBar')), findsNothing);
+    });
+
+    testWidgets('akar app: kill switch demo_allowed=false memaksa produksi', (t) async {
+      final base = _Store();
+      await writeEnv(base, CocoEnv.demo, now: DateTime.utc(2026, 11, 14, 1));
+      await t.pumpWidget(CocoaFieldApp(store: base, transport: _Srv(), now: () => DateTime.utc(2026, 11, 14, 2),
+          demoAllowedCheck: () async => false));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('demoBar')), findsNothing);
+      expect(base.v[envStoreKey], 'prod');
+    });
+
+    testWidgets('akar app: kill switch dibiarkan (true) -> mode demo tetap', (t) async {
+      final base = _Store();
+      await writeEnv(base, CocoEnv.demo, now: DateTime.utc(2026, 11, 14, 1));
+      await t.pumpWidget(CocoaFieldApp(store: base, transport: _Srv(), now: () => DateTime.utc(2026, 11, 14, 2),
+          demoAllowedCheck: () async => true));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('demoBar')), findsOneWidget);
+      expect(base.v[envStoreKey], 'demo');
+    });
+
+    testWidgets('akar app: mode demo yang lewat 3 hari otomatis kembali produksi', (t) async {
+      final base = _Store();
+      await writeEnv(base, CocoEnv.demo, now: DateTime.utc(2026, 11, 10, 8));
+      await t.pumpWidget(CocoaFieldApp(store: base, transport: _Srv(), now: () => DateTime.utc(2026, 11, 14, 9)));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('demoBar')), findsNothing, reason: 'auto-exit 3 hari');
+      expect(base.v[envStoreKey], 'prod');
     });
 
     testWidgets('di mode demo sendiri, ketukan logo tidak membuka apa-apa', (t) async {
