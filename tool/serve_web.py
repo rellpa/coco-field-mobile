@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Server lokal untuk uji PWA: layani build/web + teruskan /api/* ke NocoBase.
 
-  python3 tool/serve_web.py [port] [upstream]
-  default: 8770, https://noco-scm-stg.beraucoal.co.id
+  python3 tool/serve_web.py [port] [upstream] [root]
+  default: 8770, https://noco-scm-stg.beraucoal.co.id, build/web
+
+Path /demo-api/* diteruskan ke <upstream>/api/* — dipakai build uji web dengan
+mode demo (--dart-define=ALLOW_WEB_DEMO=true) supaya dua "server" bisa dicoba
+dari satu origin tanpa CORS.
 
 Kenapa proxy: NocoBase menolak sign-in dari origin lain ("Invalid sign-in origin"),
 dan browser selalu mengirim header Origin. Proxy mengganti Origin/Referer dengan
@@ -14,7 +18,7 @@ import http.server, os, sys, urllib.request, urllib.error
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
 UP = (sys.argv[2] if len(sys.argv) > 2 else 'https://noco-scm-stg.beraucoal.co.id').rstrip('/')
-ROOT = os.path.join(os.path.dirname(__file__), '..', 'build', 'web')
+ROOT = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else os.path.join(os.path.dirname(__file__), '..', 'build', 'web')
 HOP = {'host', 'origin', 'referer', 'connection', 'accept-encoding', 'content-length', 'transfer-encoding'}
 
 class H(http.server.SimpleHTTPRequestHandler):
@@ -22,7 +26,10 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def _proxy(self):
         body = self.rfile.read(int(self.headers.get('Content-Length') or 0)) or None
-        req = urllib.request.Request(UP + self.path, data=body, method=self.command)
+        path = self.path
+        if path.startswith('/demo-api/'):
+            path = '/api/' + path[len('/demo-api/'):]
+        req = urllib.request.Request(UP + path, data=body, method=self.command)
         for k, v in self.headers.items():
             if k.lower() not in HOP: req.add_header(k, v)
         req.add_header('Origin', UP); req.add_header('Referer', UP + '/')
@@ -37,20 +44,23 @@ class H(http.server.SimpleHTTPRequestHandler):
             if k.lower() not in HOP and not k.lower().startswith('access-control'): self.send_header(k, v)
         self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)
 
+    def _api(self):
+        return self.path.startswith('/api/') or self.path.startswith('/demo-api/')
+
     def do_GET(self):
-        if self.path.startswith('/api/'): return self._proxy()
+        if self._api(): return self._proxy()
         return super().do_GET()
     def do_POST(self):
-        if self.path.startswith('/api/'): return self._proxy()
+        if self._api(): return self._proxy()
         self.send_error(405)
     do_PUT = do_PATCH = do_DELETE = do_POST
 
     def end_headers(self):
-        if not self.path.startswith('/api/'):
+        if not (self.path.startswith('/api/') or self.path.startswith('/demo-api/')):
             # sw.js & index.html selalu dicek ulang supaya versi baru terdeteksi.
             if self.path.split('?')[0] in ('/', '/index.html', '/sw.js', '/flutter_bootstrap.js'):
                 self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 
-print(f'PWA: http://localhost:{PORT}/  ·  /api → {UP}')
+print(f'PWA: http://localhost:{PORT}/  ·  /api → {UP}  ·  /demo-api → {UP}/api  ·  root {ROOT}')
 http.server.ThreadingHTTPServer(('0.0.0.0', PORT), H).serve_forever()

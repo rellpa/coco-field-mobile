@@ -21,12 +21,17 @@ enum CocoEnv {
 const _stgBase = 'https://noco-scm-stg.beraucoal.co.id/api';
 const _isWeb = bool.fromEnvironment('dart.library.js_interop');
 
+/// Uji lokal: buka mode demo di web juga. Hanya untuk build uji (bukan rilis web);
+/// base demo di web berupa path `demo-api` yang diproksikan server lokal ke staging.
+const _allowWebDemo = bool.fromEnvironment('ALLOW_WEB_DEMO');
+
 /// Base normal. Rilis APK: `--dart-define=API_BASE=https://noco-scm.beraucoal.co.id/api`.
 /// Web (PWA): `api` = origin sendiri, diteruskan reverse proxy ke NocoBase.
 const prodBaseUrl = String.fromEnvironment('API_BASE', defaultValue: _isWeb ? 'api' : _stgBase);
 
 /// Base mode demo: selalu staging, tidak pernah bisa diubah dari UI.
-const demoBaseUrl = String.fromEnvironment('DEMO_BASE', defaultValue: _stgBase);
+/// Di web hanya dipakai build uji (`ALLOW_WEB_DEMO`), lewat path `demo-api`.
+const demoBaseUrl = String.fromEnvironment('DEMO_BASE', defaultValue: _isWeb ? 'demo-api' : _stgBase);
 
 /// Kode pembuka mode demo. Cuma dibagikan internal; bisa diganti per build.
 const demoUnlockCode = String.fromEnvironment('DEMO_UNLOCK_CODE', defaultValue: 'COCO-DEMO-2026');
@@ -34,8 +39,9 @@ const demoUnlockCode = String.fromEnvironment('DEMO_UNLOCK_CODE', defaultValue: 
 /// Mode demo mati sendiri supaya HP tidak "kelupaan" di server demo.
 const demoMaxAge = Duration(days: 3);
 
-/// Web selalu satu server (origin tempat dia disajikan), jadi tidak ada mode demo.
-bool get envSwitchable => !_isWeb;
+/// Web rilis selalu satu server (origin tempat dia disajikan), jadi tidak ada mode
+/// demo. Build uji web bisa membukanya dengan `--dart-define=ALLOW_WEB_DEMO=true`.
+bool get envSwitchable => !_isWeb || _allowWebDemo;
 
 String baseFor(CocoEnv e) => e == CocoEnv.demo ? demoBaseUrl : prodBaseUrl;
 

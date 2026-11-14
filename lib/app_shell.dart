@@ -365,7 +365,9 @@ class _LoginPageState extends State<LoginPage> {
           child: ClipRRect(borderRadius: BorderRadius.circular(16),
               child: Image.asset('assets/app_icon.png', width: 64, height: 64)))),
       const SizedBox(height: 20),
-      const Text('COCO', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: KC.text)),
+      // Judul ikut bisa diketuk: di web ikon belum tampil, jadi ini pintu daruratnya.
+      GestureDetector(key: const Key('loginLogoTitle'), onTap: _tapLogo,
+          child: const Text('COCO', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: KC.text))),
       const SizedBox(height: 4),
       Text(widget.env == CocoEnv.demo ? 'Masuk ke SERVER DEMO.' : 'Masuk dengan akun NocoBase kamu.',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
