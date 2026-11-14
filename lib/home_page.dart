@@ -15,6 +15,8 @@ import 'offline_map.dart';
 import 'main.dart' show AcquisitionDraft, AcquisitionDraftPage, DraftStore;
 import 'server.dart';
 import 'session.dart';
+import 'sl.dart' show slCanInput;
+import 'sl_page.dart';
 import 'theme.dart';
 
 /// Beranda v2 (mockup Stella s2 opsi B+C): dua tombol besar, kotak ringkasan
@@ -290,6 +292,14 @@ class _HomePageState extends State<HomePage> {
 
   bool get _canAcq => widget.user == null || widget.data != null;
   bool get _canGap => widget.user == null || widget.data?.gapPackage != null;
+
+  /// Pencatat SL = peran CAN_INPUT web (lihat sl.dart).
+  bool get _canSl {
+    final u = widget.user;
+    if (u == null) return false;
+    final roles = u.roles.isEmpty ? [u.username] : u.roles;
+    return roles.any(slCanInput);
+  }
 
   Future<void> _openAcq({int? index, bool fresh = false, bool here = false}) async {
     final b = widget.data;
@@ -612,6 +622,15 @@ class _HomePageState extends State<HomePage> {
     ]),
   );
 
+  /// Sekolah Lapang (P3): catat event SL setelah kegiatan berjalan.
+  Widget _slAction() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+    child: Row(children: [
+      _actBtn(const Key('menuSl'), Icons.school_outlined, 'Sekolah Lapang',
+          'Catat peserta, kehadiran, dan nilai pre/post test', _canSl, () => _openSl(), gap: true),
+    ]),
+  );
+
   Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task, String? kebunId}) async {
     final u = widget.user;
     if (u == null) return;
@@ -638,8 +657,20 @@ class _HomePageState extends State<HomePage> {
       kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
       petaniLabels: {for (final p in b?.petani ?? const <Map<String, dynamic>>[]) '${p['id']}': '${p['nama_lengkap'] ?? 'Petani'}'},
       onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+      onSl: (t) => _openSl(date: t.day),
       kebunId: kebunId,
     )));
+  }
+
+  Future<void> _openSl({String? date}) async {
+    final u = widget.user;
+    if (u == null) return;
+    final b = widget.data;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => SlPage(
+      store: widget.store, user: u, api: widget.api, submit: widget.submit, date: date,
+      kampungs: [for (final k in b?.kampung ?? const <Map<String, dynamic>>[]) '${k['name'] ?? ''}'],
+    )));
+    if (mounted) _load();
   }
 
   /// Kartu angka yang "mengambang" di atas sambungan header hijau. Ketuk = filter.
@@ -1019,6 +1050,7 @@ class _HomePageState extends State<HomePage> {
       if (widget.offlineMap != null) _mapStatus(widget.offlineMap!),
       _actions(),
       if (widget.user != null) _dopAction(),
+      if (widget.user != null && _canSl) _slAction(),
       if (_inst.kind != InstallKind.none && !_instHidden) _installCard(),
     ];
     if (_loading) {

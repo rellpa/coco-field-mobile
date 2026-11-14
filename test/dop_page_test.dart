@@ -92,7 +92,8 @@ const _user = SessionUser(id: 7, username: 'ff', roles: ['plantext']);
 final _now = DateTime.utc(2026, 11, 5, 4); // 12:00 WITA
 
 Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>> tasks, {bool offline = false,
-    _Store? store, Future<void> Function(DopTask, String)? onWork, String? kebunId}) async {
+    _Store? store, Future<void> Function(DopTask, String)? onWork, String? kebunId,
+    Future<void> Function(DopTask)? onSl}) async {
   final srv = _Srv(tasks)..offline = offline;
   final st = store ?? _Store();
   final api = NocoApi(srv)..token = 'tok';
@@ -100,9 +101,23 @@ Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>
   await svc.load();
   final ev = _Ev();
   await tester.pumpWidget(MaterialApp(home: DopPage(store: st, user: _user, api: api, submit: svc,
-      kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'}, picker: _Picker(), evidenceStore: ev, now: _now, onWork: onWork, kebunId: kebunId)));
+      kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'}, picker: _Picker(), evidenceStore: ev, now: _now, onWork: onWork, onSl: onSl, kebunId: kebunId)));
   await tester.pumpAndSettle();
   return (srv, st, ev);
+}
+
+/// P3: task SL sekarang bisa dikerjakan di HP (buka catatan Sekolah Lapang).
+void _slTest() {
+  testWidgets('P3: Kerjakan task SL membuka catatan Sekolah Lapang di HP', (tester) async {
+    final opened = <String>[];
+    await _pump(tester, [_t('S1', '2026-11-05', 'SL')], onWork: (t, k) async {}, onSl: (t) async => opened.add(t.code));
+    expect(find.byKey(const Key('dopHint_S1')), findsNothing, reason: 'SL tidak lagi diarahkan ke web');
+    final w = tester.widget<FilledButton>(find.byKey(const Key('dopWork_S1')));
+    expect(w.onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('dopWork_S1')));
+    await tester.pumpAndSettle();
+    expect(opened, ['S1']);
+  });
 }
 
 Future<void> _fillSend(WidgetTester tester, String text) async {
@@ -113,6 +128,7 @@ Future<void> _fillSend(WidgetTester tester, String text) async {
 
 void main() {
   useNoGps();
+  _slTest();
   testWidgets('Lainnya: wajib evidence, lalu terkirim + task jadi Selesai', (tester) async {
     final (srv, st, _) = await _pump(tester, [_t('D1', '2026-11-05', 'LAINNYA'), _t('D2', '2026-11-06', 'LAINNYA')]);
     expect(find.text('KB-001 · Budi'), findsWidgets);
@@ -257,8 +273,9 @@ void main() {
     expect(m('L1').onPressed, isNotNull);
     expect(hint('L1'), 'Aktivitas Lainnya diselesaikan lewat Tandai selesai.');
     await see('S1');
-    expect(w('S1').onPressed, isNull, reason: 'SL belum ada di HP');
-    expect(hint('S1'), 'Sekolah Lapang diisi lewat web.');
+    // P3: SL sudah bisa dicatat di HP lewat onSl; tanpa onSl (mis. mode contoh) tetap diarahkan ke web.
+    expect(w('S1').onPressed, isNull, reason: 'tanpa onSl: SL dikerjakan lewat web');
+    expect(hint('S1'), 'Kerjakan lewat web.');
     await see('X1');
     expect(find.descendant(of: find.byKey(const Key('dopWork_X1')), matching: find.text('Update laporan')), findsOneWidget);
     expect(hint('X1'), 'Update laporan lewat web.');

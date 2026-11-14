@@ -19,7 +19,7 @@ import 'theme.dart';
 class DopPage extends StatefulWidget {
   const DopPage({super.key, required this.store, required this.user, this.api, this.submit,
       this.kebunLabels = const {}, this.petaniLabels = const {}, this.picker = const PlatformEvidencePicker(),
-      this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'), this.now, this.onWork,
+      this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'), this.now, this.onWork, this.onSl,
       this.location, this.kebunId});
   /// Dari Peta kebun: hanya tugas yang menyasar kebun ini.
   final String? kebunId;
@@ -27,6 +27,8 @@ class DopPage extends StatefulWidget {
   final LocationSource? location;
   /// Kerjakan task Monev: buka Kunjungan kebun dengan kebun, bagian, dan tanggal task (null = tombol disabled).
   final Future<void> Function(DopTask t, String kebunId)? onWork;
+  /// Kerjakan task Sekolah Lapang: buka catatan SL di app (P3).
+  final Future<void> Function(DopTask t)? onSl;
   final DraftStore store;
   final SessionUser user;
   final NocoApi? api;
@@ -161,7 +163,10 @@ class _DopPageState extends State<DopPage> {
     if (_queued(t)) return null;
     final p = dopActionHint(t, _today, widget.user.id, _level, dopStatus(t, _today).$2);
     if (p == null) return null;
-    final hp = p.wOff.isEmpty ? (widget.onWork == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w)) : '';
+    final hp = p.wOff.isEmpty
+        ? (t.activityType == 'SL' ? (widget.onSl == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w))
+            : widget.onWork == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w))
+        : '';
     return (w: p.w, wOff: p.wOff.isEmpty ? hp : p.wOff, mOff: p.mOff);
   }
 
@@ -334,6 +339,13 @@ class _DopPageState extends State<DopPage> {
 
   /// Kerjakan Monev: satu kebun langsung, lebih dari satu pilih dulu (web: onPick).
   Future<void> _work(DopTask t) async {
+    if (t.activityType == 'SL') {
+      final f = widget.onSl;
+      if (f == null) return;
+      await f(t);
+      if (mounted) await _refresh();
+      return;
+    }
     final on = widget.onWork;
     if (on == null || t.kebunIds.isEmpty) return;
     var kid = t.kebunIds.first;

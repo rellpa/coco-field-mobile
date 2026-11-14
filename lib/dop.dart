@@ -151,7 +151,6 @@ Set<String> dopActions(DopTask t, String today, int me, String level, String st)
 /// Alasan tambahan khusus HP untuk slot kerja yang diizinkan web tapi belum ada di app ('' = bisa di HP).
 String dopWorkHint(DopTask t, String w) {
   if (w == 'update') return 'Update laporan lewat web.';
-  if (t.activityType == 'SL') return 'Sekolah Lapang diisi lewat web.';
   if (t.activityType == 'AKUISISI') return 'Akuisisi dari task diisi lewat web.';
   if (t.activityType == 'MONEV' && t.kebunIds.isEmpty) return 'Task belum punya kebun.';
   return '';
