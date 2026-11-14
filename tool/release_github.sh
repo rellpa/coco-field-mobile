@@ -18,9 +18,12 @@ flutter build apk --release --dart-define=API_BASE="$PROD_API" --dart-define=COC
 OUT=build/gh_release; rm -rf "$OUT"; mkdir -p "$OUT"
 cp build/app/outputs/flutter-apk/app-release.apk "$OUT/coco.apk"
 # Bukti base produksi benar-benar ikut terkompilasi (bukan cuma niat di skrip).
-if ! unzip -p "$OUT/coco.apk" lib/arm64-v8a/libapp.so | strings | grep -qF "noco-scm.beraucoal.co.id"; then
-  echo "API_BASE produksi tidak ditemukan di APK — batal rilis"; exit 1
+# String ada di libapp.so sebagai data biner, jadi pakai grep -a (bukan strings).
+SO="$(mktemp)"; unzip -p "$OUT/coco.apk" lib/arm64-v8a/libapp.so > "$SO"
+if ! grep -aq "noco-scm.beraucoal.co.id/api" "$SO"; then
+  echo "API_BASE produksi tidak ditemukan di APK — batal rilis"; rm -f "$SO"; exit 1
 fi
+rm -f "$SO"
 echo "cek base produksi: ok"
 python3 - "$VER" "$BUILD" "$MIN" "$NOTES" "https://github.com/$REPO/releases/download/v$VER/coco.apk" > "$OUT/version.json" <<'EOF'
 import json, sys
