@@ -34,7 +34,7 @@ const prodBaseUrl = String.fromEnvironment('API_BASE', defaultValue: _isWeb ? 'a
 const demoBaseUrl = String.fromEnvironment('DEMO_BASE', defaultValue: _isWeb ? 'demo-api' : _stgBase);
 
 /// Kode pembuka mode demo. Cuma dibagikan internal; bisa diganti per build.
-const demoUnlockCode = String.fromEnvironment('DEMO_UNLOCK_CODE', defaultValue: 'COCO-DEMO-2026');
+const demoUnlockCode = String.fromEnvironment('DEMO_UNLOCK_CODE', defaultValue: 'DEMO');
 
 /// Mode demo mati sendiri supaya HP tidak "kelupaan" di server demo.
 const demoMaxAge = Duration(days: 3);
