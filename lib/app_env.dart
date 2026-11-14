@@ -22,9 +22,9 @@ const _stgBase = 'https://noco-scm-stg.beraucoal.co.id/api';
 const _prodBase = 'https://noco-scm.beraucoal.co.id/api';
 const _isWeb = bool.fromEnvironment('dart.library.js_interop');
 
-/// Uji lokal: buka mode demo di web juga. Hanya untuk build uji (bukan rilis web);
-/// base demo di web berupa path `demo-api` yang diproksikan server lokal ke staging.
-const _allowWebDemo = bool.fromEnvironment('ALLOW_WEB_DEMO');
+/// Uji lokal: tanpa dampak lagi. Web (rilis maupun uji) memakai model yang sama
+/// dengan APK: satu URL, default produksi, staging hanya lewat kode DEMO.
+/// Base demo di web berupa path `demo-api` yang diteruskan reverse proxy ke staging.
 
 /// Base normal. Default APK = **produksi** (fail-safe: build tanpa define tetap
 /// tidak menembak staging). Build uji/dev yang memang mau staging harus eksplisit:
@@ -42,9 +42,9 @@ const demoUnlockCode = String.fromEnvironment('DEMO_UNLOCK_CODE', defaultValue: 
 /// Mode demo mati sendiri supaya HP tidak "kelupaan" di server demo.
 const demoMaxAge = Duration(days: 3);
 
-/// Web rilis selalu satu server (origin tempat dia disajikan), jadi tidak ada mode
-/// demo. Build uji web bisa membukanya dengan `--dart-define=ALLOW_WEB_DEMO=true`.
-bool get envSwitchable => !_isWeb || _allowWebDemo;
+/// Web rilis kini mengikuti model APK: satu URL untuk dua environment —
+/// default produksi, staging hanya dibuka dengan kode DEMO di layar login.
+bool get envSwitchable => true;
 
 String baseFor(CocoEnv e) => e == CocoEnv.demo ? demoBaseUrl : prodBaseUrl;
 
