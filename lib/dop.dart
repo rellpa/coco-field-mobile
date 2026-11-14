@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'app_env.dart';
 
 import 'acquisition_rules.dart' show newClientSubmissionId, uuidV4Pattern;
 import 'evidence.dart';
@@ -235,6 +236,7 @@ class DopAction {
     } else
       'alasan': text,
     'submitted_by': {'id': userId, 'username': username},
+    'app': appMeta(),
   };
 }
 

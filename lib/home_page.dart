@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart' show BootstrapGapSource;
+import 'demo_ui.dart' show DemoPill;
 import 'dop_page.dart';
 import 'form_kit.dart';
 import 'gap.dart';
@@ -183,9 +184,12 @@ class HomePage extends StatefulWidget {
     this.now,
     this.install,
     this.offlineMap,
+    this.demo = false,
   });
   final String owner;
   final DraftStore store;
+  /// Mode demo (server staging): tampilkan pil DEMO di judul beranda.
+  final bool demo;
 
   /// Null = mode contoh tanpa login (tes / demo).
   final SessionUser? user;
@@ -503,12 +507,17 @@ class _HomePageState extends State<HomePage> {
           u == null ? 'COCO' : '$salam,',
           style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: Color(0xFFCFE8D9)),
         ),
-        Text(
-          u == null ? 'Beranda' : u.display,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
-        ),
+        Row(children: [
+          Flexible(
+            child: Text(
+              u == null ? 'Beranda' : u.display,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
+            ),
+          ),
+          if (widget.demo) const Padding(padding: EdgeInsets.only(left: 8), child: DemoPill()),
+        ]),
         Text(
           info,
           key: const Key('homeInfo'),

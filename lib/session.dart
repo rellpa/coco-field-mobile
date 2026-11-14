@@ -7,6 +7,7 @@ import 'evidence.dart';
 import 'gap.dart';
 import 'lookups.dart';
 import 'main.dart' show AcquisitionDraft, DraftStore;
+import 'app_env.dart';
 import 'server.dart';
 
 /// Data kerja yang diunduh setelah login (doc 102 §offline: hanya lookup yang
@@ -294,6 +295,7 @@ Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
   },
   'evidence': [for (final f in d.evidence) _evJson(f, uploaded[f.id])],
   'submitted_by': {'id': user.id, 'username': user.username},
+  'app': appMeta(),
   // Lokasi pengisi saat simpan (validasi kehadiran oleh coordinator).
   'geo_check': ?d.geo,
 };
@@ -313,6 +315,7 @@ Map<String, dynamic> gapPayload(GapDraft d, GapPackage pkg, Map<String, Map<Stri
     'preview': {'answered': pv.answered, 'expected': pv.expected, 'final_score_hp': pv.finalScore},
     'evidence': [for (final f in d.evidence) _evJson(f, uploaded[f.id])],
     'submitted_by': {'id': user.id, 'username': user.username},
+    'app': appMeta(),
   };
 }
 

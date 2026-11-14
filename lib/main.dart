@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'app_env.dart';
 import 'app_update.dart' show checkUpdate, updateBaseUrl;
 import 'acquisition_rules.dart';
 import 'app_shell.dart';
@@ -205,20 +206,125 @@ class AcquisitionDraft {
   }
 }
 
-class CocoaFieldApp extends StatelessWidget {
-  const CocoaFieldApp({super.key, this.transport});
+/// Akar app: menentukan server (produksi / demo) sebelum shell dibuat.
+///
+/// Satu APK untuk semua (owner 2026-11-14). Mode demo tidak dipilih lewat
+/// dropdown; harus dibuka dengan kode akses di layar login, selalu bergaris
+/// peringatan, dan mati sendiri setelah [demoMaxAge] atau bila `version.json`
+/// mengirim `demo_allowed: false`.
+class CocoaFieldApp extends StatefulWidget {
+  const CocoaFieldApp({super.key, this.transport, this.store, this.now});
+
+  /// Transport tetap (tes/e2e). Null = dibuat dari env aktif.
   final ApiTransport? transport;
+
+  /// Store dasar tanpa prefix env. Null = secure storage platform.
+  final DraftStore? store;
+
+  final DateTime Function()? now;
+
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'COCO',
-    theme: kakaoTheme(),
-    home: AppShell(store: platformDraftStore(), transport: transport ?? HttpApiTransport(apiBaseUrl),
-        mapSaver: saveEsriTile, mapReady: offlineTilesReady,
+  State<CocoaFieldApp> createState() => _CocoaFieldAppState();
+}
+
+class _CocoaFieldAppState extends State<CocoaFieldApp> {
+  late final DraftStore _base = widget.store ?? platformDraftStore();
+  CocoEnv? _env;
+  DateTime Function() get _now => widget.now ?? DateTime.now;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    var env = envSwitchable ? await readEnv(_base) : CocoEnv.prod;
+    if (env == CocoEnv.demo) {
+      // Auto-exit: HP jangan "kelupaan" di server demo.
+      final since = await readEnvSince(_base);
+      if (since != null && demoExpired(since, _now().toUtc())) env = CocoEnv.prod;
+      // Kill switch rilis (offline / file rusak = tetap boleh).
+      if (env == CocoEnv.demo && await _demoAllowed()) env = CocoEnv.prod;
+      if (env == CocoEnv.prod) await writeEnv(_base, CocoEnv.prod);
+    }
+    if (!mounted) return;
+    setState(() => _env = env);
+  }
+
+  /// `demo_allowed` dibaca dari `version.json` yang sama dengan cek update.
+  Future<bool> _demoAllowed() async {
+    if (updateBaseUrl.isEmpty) return true;
+    try {
+      final r = await HttpApiTransport(updateBaseUrl, timeout: const Duration(seconds: 8)).send('GET', 'version.json');
+      if (r.status != 200) return true;
+      return demoAllowedFrom(r.body);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<bool> _unlockDemo(String code) async {
+    if (!envSwitchable || !demoCodeOk(code)) return false;
+    await writeEnv(_base, CocoEnv.demo, now: _now());
+    if (!mounted) return true;
+    setState(() => _env = CocoEnv.demo);
+    return true;
+  }
+
+  Future<void> _exitDemo() async {
+    await writeEnv(_base, CocoEnv.prod);
+    if (!mounted) return;
+    setState(() => _env = CocoEnv.prod);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final env = _env;
+    final base = env ?? CocoEnv.prod;
+    appEnvTag = base.id;
+    return MaterialApp(
+      title: 'COCO',
+      theme: kakaoTheme(),
+      home: env == null
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : EnvScopedHost(
+              key: ValueKey(base),
+              env: base,
+              store: EnvScopedStore(_base, base),
+              transport: widget.transport ?? HttpApiTransport(baseFor(base)),
+              onUnlockDemo: _unlockDemo,
+              onExitDemo: _exitDemo),
+    );
+  }
+}
+
+/// Shell + fitur update. Dipisah supaya `key` per env benar-benar membuat ulang
+/// AppShell (transport & store ikut berganti saat mode demo dibuka/ditutup).
+class EnvScopedHost extends StatelessWidget {
+  const EnvScopedHost({super.key, required this.env, required this.store, required this.transport,
+      this.onUnlockDemo, this.onExitDemo});
+
+  final CocoEnv env;
+  final DraftStore store;
+  final ApiTransport transport;
+  final Future<bool> Function(String code)? onUnlockDemo;
+  final Future<void> Function()? onExitDemo;
+
+  @override
+  Widget build(BuildContext context) => AppShell(
+        store: store,
+        transport: transport,
+        mapSaver: saveEsriTile,
+        mapReady: offlineTilesReady,
+        env: env,
+        onUnlockDemo: onUnlockDemo,
+        onExitDemo: onExitDemo,
         // PWA update sendiri lewat service worker; cek APK hanya di Android & bila URL rilis diisi.
         updateCheck: kIsWeb || updateBaseUrl.isEmpty
             ? null
-            : () => checkUpdate(HttpApiTransport(updateBaseUrl, timeout: const Duration(seconds: 10)), base: updateBaseUrl)),
-  );
+            : () => checkUpdate(HttpApiTransport(updateBaseUrl, timeout: const Duration(seconds: 10)), base: updateBaseUrl),
+      );
 }
 
 class AcquisitionDraftPage extends StatefulWidget {

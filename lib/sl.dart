@@ -9,6 +9,7 @@
 // Data dikirim lewat `mobile_submission` kind `SL` (bukan tulis langsung ke
 // sl_event) supaya antrean offline, retry, dan jejak audit sama dengan MONEV.
 import 'dart:convert';
+import 'app_env.dart';
 import 'dart:math' as math;
 
 import 'evidence.dart' show EvidenceFile;
@@ -232,6 +233,7 @@ class SlDraft {
     ],
     'lampiran': [for (final f in files) uploaded[f.id]?['id']].whereType<Object>().toList(),
     'submitted_by': {'id': userId, 'username': username},
+    'app': appMeta(),
   };
 }
 

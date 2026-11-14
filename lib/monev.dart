@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'app_env.dart';
 
 import 'acquisition_rules.dart' show newClientSubmissionId, uuidV4Pattern;
 import 'dop.dart' show witaDay;
@@ -282,6 +283,7 @@ class MonevDraft {
       if (on.contains('vt')) 'vt': vt.payload(uploaded),
       'lampiran': [for (final e in evidence) uploaded[e.id]!['id']],
       'submitted_by': {'id': userId, 'username': username},
+      'app': appMeta(),
     };
   }
 }
