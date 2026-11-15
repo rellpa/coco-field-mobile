@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:coco/dop.dart';
 import 'package:coco/gap.dart';
 import 'package:coco/main.dart';
 import 'package:coco/server.dart';
@@ -57,6 +58,14 @@ Future<void> main() async {
     ids[3]: OutboxEntry(id: ids[3], kind: 'GAP', status: 'SENT', at: at(0, 7, 55)),
   });
   store.v['review:1'] = jsonEncode({'at': at(0, 9, 0), 's': {ids[1]: 'PENDING_SIDX', ids[2]: 'PROMOTED', ids[3]: 'REJECTED'}});
+  await DopStore(store, 1).writeTasks([
+    DopTask(id: 'p1', code: 'DOP-2609-0042', tanggal: at(0, 8, 0), activityType: 'MONEV', status: 'OPEN',
+        assigneeId: 1, kebunIds: const ['3', '7'], catatanTugas: 'Pemupukan baris 3'),
+    DopTask(id: 'p2', code: 'SL-2609-0008', tanggal: at(0, 9, 0), activityType: 'SL', status: 'OPEN',
+        assigneeId: 1, kebunIds: const ['9']),
+    DopTask(id: 'p3', code: 'DOP-2609-0039', tanggal: at(0, 10, 0), activityType: 'AKUISISI', status: 'OPEN',
+        assigneeId: 1, kebunIds: const []),
+  ], at(0, 7, 12));
   final api = NocoApi(_NoNet());
   final submit = SubmitService(api: api, store: store, userId: 1);
   await submit.load();

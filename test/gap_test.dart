@@ -322,7 +322,7 @@ void main() {
   testWidgets('home membuka akuisisi dan GAP', (tester) async {
     await tester.pumpWidget(MaterialApp(home: HomePage(owner: 'fx', store: MemStore())));
     await tester.pumpAndSettle();
-    expect(find.text('Akuisisi kebun baru'), findsOneWidget);
+    expect(find.text('Akuisisi kebun'), findsOneWidget);
     expect(find.text('GAP'), findsOneWidget);
     expect(find.text('Belum ada pengajuan'), findsOneWidget, reason: 'state kosong');
   });
