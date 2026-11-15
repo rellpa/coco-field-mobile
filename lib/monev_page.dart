@@ -196,7 +196,7 @@ class _MonevPageState extends State<MonevPage> {
       d.state = 'QUEUED';
       await _ms.write(_drafts);
       setState(() => _msg = e is ApiUnauthorized
-          ? 'Sesi login habis. Monev disimpan di HP, login ulang lalu buka Kunjungan kebun lagi.'
+          ? 'Sesi login habis. Monev disimpan di HP, login ulang lalu buka Monev lagi.'
           : 'Monev ${d.kebunLabel} disimpan di HP, dikirim otomatis saat ada sinyal.');
       return null;
     }
@@ -280,7 +280,7 @@ class _MonevPageState extends State<MonevPage> {
   Widget build(BuildContext context) {
     final list = [..._drafts]..sort((a, b) => b.at.compareTo(a.at));
     return Scaffold(
-      appBar: AppBar(title: const Text('Kunjungan kebun'), actions: [
+      appBar: AppBar(title: const Text('Monev'), actions: [
         IconButton(key: const Key('monevRefresh'), tooltip: 'Perbarui', onPressed: _busy || widget.api == null ? null : _refresh,
             icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.sync)),

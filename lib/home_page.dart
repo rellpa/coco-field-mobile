@@ -154,7 +154,7 @@ List<HomeItem> buildHomeItems(
       HomeItem(
         gap: true,
         id: d.id,
-        title: 'GAP · ${d.kebunLabel}',
+        title: 'Assessment GAP · ${d.kebunLabel}',
         sub: GapPackage.scopeLabels[d.scope] ?? d.scope,
         st: _stOf(submit, d.id),
         prog: d.answers.length,
@@ -770,8 +770,8 @@ class _HomePageState extends State<HomePage> {
         _tile(
           const Key('menuGap'),
           Icons.assignment_outlined,
-          'GAP',
-          widget.data != null && widget.data!.gapPackage == null ? 'GAP belum aktif' : 'Pilih kebun lalu nilai',
+          'Assessment GAP',
+          widget.data != null && widget.data!.gapPackage == null ? 'Paket GAP belum aktif' : 'Pilih kebun lalu nilai',
           _canGap,
           () => _openGap(),
           blue: true,
@@ -782,7 +782,7 @@ class _HomePageState extends State<HomePage> {
         _tile(
           const Key('menuMonev'),
           Icons.agriculture_outlined,
-          'Kunjungan kebun',
+          'Monev',
           'GAP, bantuan, panen',
           widget.user != null,
           _openMonev,
@@ -1196,7 +1196,7 @@ class _HomePageState extends State<HomePage> {
     }
     if (all.isEmpty) {
       return ListView(
-        children: [...top, _empty('Belum ada pengajuan', 'Mulai dari "Akuisisi kebun baru" atau "GAP" di atas.')],
+        children: [...top, _empty('Belum ada pengajuan', 'Mulai dari "Akuisisi kebun baru" atau "Assessment GAP" di atas.')],
       );
     }
     final list = all.where(_match).toList();

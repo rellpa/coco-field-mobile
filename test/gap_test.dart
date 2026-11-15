@@ -198,7 +198,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     await pump();
-    expect(find.text('Belum ada draft GAP.'), findsOneWidget);
+    expect(find.text('Belum ada draft Assessment GAP.'), findsOneWidget);
     await tester.tap(find.byKey(const Key('gapNew')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Petani Contoh B · GAP continuation Preservation'), findsOneWidget);
@@ -222,7 +222,7 @@ void main() {
     expect(find.text('Siap diajukan untuk review saat sync tersedia'), findsOneWidget);
     await tester.tap(find.byKey(const Key('gapSave')));
     await tester.pumpAndSettle();
-    expect(find.text('Draft GAP tersimpan di perangkat'), findsOneWidget);
+    expect(find.text('Draft Assessment GAP tersimpan di perangkat'), findsOneWidget);
 
     // kosongkan jawaban -> dirty -> back minta konfirmasi
     await tester.ensureVisible(find.byKey(Key('gapClear_${first.code}')));
@@ -308,7 +308,7 @@ void main() {
     expect(find.textContaining('beserta 4 evidence'), findsOneWidget);
     await tester.tap(find.byKey(const Key('gapConfirmDelete')));
     await tester.pumpAndSettle();
-    expect(find.text('Belum ada draft GAP.'), findsOneWidget);
+    expect(find.text('Belum ada draft Assessment GAP.'), findsOneWidget);
     expect(decodeGapDrafts(store.v['gap:fx']), isEmpty);
     expect(ev.files, isEmpty);
   });
@@ -323,7 +323,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: HomePage(owner: 'fx', store: MemStore())));
     await tester.pumpAndSettle();
     expect(find.text('Akuisisi kebun'), findsOneWidget);
-    expect(find.text('GAP'), findsOneWidget);
+    expect(find.text('Assessment GAP'), findsOneWidget);
     expect(find.text('Belum ada pengajuan'), findsOneWidget, reason: 'state kosong');
   });
 
@@ -341,7 +341,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: HomePage(owner: 'fx', store: store, now: now)));
     await tester.pumpAndSettle();
     expect(find.text('Akuisisi · Petani Uji C'), findsOneWidget);
-    expect(find.text('GAP · KB-0231'), findsOneWidget);
+    expect(find.text('Assessment GAP · KB-0231'), findsOneWidget);
     for (final g in ['HARI INI', 'KEMARIN', 'SEBELUMNYA']) { expect(find.text(g), findsOneWidget); }
     expect(find.text('Draft'), findsNWidgets(3));
     expect(find.text('Hari ini 09.12'), findsOneWidget);

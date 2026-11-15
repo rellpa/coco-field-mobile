@@ -336,9 +336,9 @@ class _KebunMapPageState extends State<KebunMapPage> {
           child: Text(far, key: const Key('kebunFar'), style: const TextStyle(fontSize: 12.5, color: KC.warn))),
       const SizedBox(height: 8),
       Row(children: [
-        btn('workMonev', Icons.agriculture_outlined, 'Kunjungan\nkebun', 'monev'),
+        btn('workMonev', Icons.agriculture_outlined, 'Monev', 'monev'),
         const SizedBox(width: 8),
-        btn('workGap', Icons.assignment_outlined, 'GAP', 'gap', on: widget.canGap),
+        btn('workGap', Icons.assignment_outlined, 'Assessment\nGAP', 'gap', on: widget.canGap),
         const SizedBox(width: 8),
         btn('workDop', Icons.event_note_outlined, 'Tugas\nkebun ini', 'dop'),
       ]),

@@ -223,7 +223,7 @@ class _GapPageState extends State<GapPage> {
 
   Future<void> _save() async {
     if (_sent) {
-      setState(() => _message = 'GAP ini sudah diajukan, tidak bisa diubah');
+      setState(() => _message = 'Assessment GAP ini sudah diajukan, tidak bisa diubah');
       return;
     }
     final u = widget.user;
@@ -246,7 +246,7 @@ class _GapPageState extends State<GapPage> {
       // _active harus salinan: kalau objek yang sama dengan isi _drafts,
       // mengubah jawaban setelah simpan ikut mengubah daftar tersimpan.
       _drafts = next; _active = GapDraft.fromJson(d.toJson()); _savedJson = jsonEncode(d.toJson());
-      _message = 'Draft GAP tersimpan di perangkat${d.geo == null ? '' : '\n${geoLabel(d.geo).text}'}';
+      _message = 'Draft Assessment GAP tersimpan di perangkat${d.geo == null ? '' : '\n${geoLabel(d.geo).text}'}';
     });
     widget.evidenceStore.prune(d.id, {for (final e in d.evidence) e.id}).catchError((_) {});
   }
@@ -255,7 +255,7 @@ class _GapPageState extends State<GapPage> {
     final d = _active!;
     final saved = _drafts.any((x) => x.id == d.id);
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-      title: const Text('Hapus draft GAP?'),
+      title: const Text('Hapus draft Assessment GAP?'),
       content: Text('Penilaian ${d.kebunLabel}${d.evidence.isEmpty ? '' : ' beserta ${d.evidence.length} evidence'} '
           'dihapus dari perangkat. Tidak bisa dibatalkan.'),
       actions: [
@@ -275,7 +275,7 @@ class _GapPageState extends State<GapPage> {
     widget.evidenceStore.removeOrphans({for (final x in next) x.id}).catchError((_) {});
     if (!mounted) return;
     setState(() { _drafts = next; _active = null; _savedJson = ''; });
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Draft GAP dihapus')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Assessment GAP dihapus')));
   }
 
   Future<void> _addEvidence({required bool camera}) async {
@@ -313,7 +313,7 @@ class _GapPageState extends State<GapPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_error != null) return Scaffold(appBar: AppBar(title: const Text('GAP')), body: Center(child: Text(_error!)));
+    if (_error != null) return Scaffold(appBar: AppBar(title: const Text('Assessment GAP')), body: Center(child: Text(_error!)));
     if (_pkg == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return PopScope(
       canPop: _active == null,
@@ -328,9 +328,9 @@ class _GapPageState extends State<GapPage> {
   Widget _list() {
     final pkg = _pkg!;
     return Scaffold(
-      appBar: AppBar(title: const Text('Draft GAP')),
+      appBar: AppBar(title: const Text('Draft Assessment GAP')),
       floatingActionButton: widget.user != null && widget.kebun.isEmpty ? null : FloatingActionButton.extended(
-          key: const Key('gapNew'), onPressed: _new, icon: const Icon(Icons.add), label: const Text('GAP baru')),
+          key: const Key('gapNew'), onPressed: _new, icon: const Icon(Icons.add), label: const Text('Assessment GAP baru')),
       body: withNetBanner(widget.submit?.api, ListView(padding: const EdgeInsets.all(16), children: [
         Text('Paket GAP v${pkg.versionNo}${widget.user == null ? ' (contoh dari staging)' : ''} · '
             '${pkg.scopes.map((k, v) => MapEntry(k, v.length)).entries.map((e) => '${e.key} ${e.value}').join(' · ')} parameter',
@@ -341,7 +341,7 @@ class _GapPageState extends State<GapPage> {
               ? EmptyState(key: const Key('gapEmpty'), icon: Icons.fact_check_outlined,
                   title: noKebunText(widget.user!.kampungId).$1, body: noKebunText(widget.user!.kampungId).$2)
               : const EmptyState(key: Key('gapEmpty'), icon: Icons.fact_check_outlined,
-                  title: 'Belum ada draft GAP.', body: 'Ketuk "GAP baru", pilih kebun, lalu isi penilaian.'),
+                  title: 'Belum ada draft Assessment GAP.', body: 'Ketuk "Assessment GAP baru", pilih kebun, lalu isi penilaian.'),
         for (final d in _drafts.reversed)
           Card(child: ListTile(
             key: Key('gapDraft-${d.id}'),
@@ -369,7 +369,7 @@ class _GapPageState extends State<GapPage> {
     );
     return Scaffold(
       appBar: AppBar(title: Text(d.kebunLabel, overflow: TextOverflow.ellipsis), actions: [
-        IconButton(key: const Key('gapDelete'), tooltip: 'Hapus draft GAP',
+        IconButton(key: const Key('gapDelete'), tooltip: 'Hapus draft Assessment GAP',
             icon: const Icon(Icons.delete_outline), onPressed: _delete),
       ]),
       bottomNavigationBar: SafeArea(child: Padding(
