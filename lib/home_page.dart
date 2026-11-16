@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'app_env.dart' show appMeta;
 import 'app_shell.dart' show BootstrapGapSource;
 import 'bundle_send.dart';
+import 'bundle_hub.dart';
 import 'bundle_store.dart';
 import 'demo_ui.dart' show DemoPill;
 import 'dop.dart' show DopStore, DopTask, dopActLabel;
@@ -336,7 +337,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openAcq({int? index, bool fresh = false, bool here = false}) async {
     final b = widget.data;
-    await Navigator.push(
+    final made = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) => b == null
@@ -353,6 +354,44 @@ class _HomePageState extends State<HomePage> {
               ),
       ),
     );
+    if (!mounted) return;
+    await _load();
+    // Form akuisisi mengembalikan id bundle bila petugas memilih jalur bundle: lanjut langsung ke
+    // hub kunjungan, bukan menyuruh dia mencari sendiri di Home.
+    if (made != null && made.isNotEmpty) await _openBundleHub(made);
+  }
+
+  /// Buka hub kunjungan untuk satu bundle lokal.
+  ///
+  /// `onFill` memakai jalur navigasi yang SUDAH ada (`_openMonev` / `_openGap` dengan kebunId), jadi
+  /// aturan bagian, penyerapan ke bundle, dan validasi tidak diduplikasi di sini.
+  Future<void> _openBundleHub(String localId) async {
+    final u = widget.user;
+    if (u == null) return;
+    var bundles = <KebunBundle>[];
+    try {
+      bundles = await BundleStore(store: widget.store, userId: u.id).load();
+    } catch (_) {
+      return;
+    }
+    final b = bundles.where((x) => x.localId == localId).firstOrNull;
+    if (b == null || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => BundleHubPage(
+      bundle: b,
+      onFill: (k) async => k == 'gap' ? _openGap(kebunId: b.localId) : _openMonev(kebunId: b.localId),
+      // Bawa bundle terbaru dari hub: bagian yang baru diisi harus ikut saat diajukan.
+      onSubmit: (fresh) => _submitBundle(fresh),
+      // Setiap kali kembali dari form bagian, hub membaca ulang bundle: status "terisi" harus
+      // langsung berubah, bukan menunggu hub ditutup.
+      reload: () async {
+        try {
+          final all = await BundleStore(store: widget.store, userId: u.id).load();
+          return all.where((x) => x.localId == localId).firstOrNull;
+        } catch (_) {
+          return null;
+        }
+      },
+    )));
     if (mounted) _load();
   }
 

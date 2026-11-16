@@ -803,8 +803,11 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       _drafts = next;
       _activeIndex = null;
       _showDraft(next.isEmpty ? AcquisitionDraft() : next.first);
-      _message = 'Bundle dibuat. Lanjut isi GAP/Monev dari Home, lalu Ajukan bundle.';
     });
+    // Owner 2026-11-17: setelah bundle dibuat, LANGSUNG lanjut ke hub kunjungan — bukan kembali ke
+    // Home lalu petugas disuruh mencari sendiri. Yang dikembalikan adalah id bundle supaya pemanggil
+    // (Home) yang membuka hub: di sana sudah ada paket GAP, daftar kebun, dan jalur Monev/GAP.
+    Navigator.pop(context, b.localId);
   }
 
   Future<void> _submitDraft() async {
