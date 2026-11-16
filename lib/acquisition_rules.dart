@@ -75,6 +75,31 @@ String streamLabel(StreamCandidate s) => switch (s) {
       StreamCandidate.unknown => 'Belum diketahui',
     };
 
+/// Bisakah stream ditentukan PASTI dari pilihan ini?
+///
+/// Kenapa perlu: kalender tanam menawarkan "Hanya tahun" (presisi tahun). Tahun saja dihitung dari
+/// 1 Januari, jadi kebun yang baru ditanam bulan ini pun terlihat berumur 10 bulan. Untuk tahun
+/// berjalan itu berarti DEVELOPMENT bisa terbaca PRESERVATION — dan stream menentukan bagian mana
+/// yang boleh diisi (AVAIL). Tahun-tahun lampau tidak terpengaruh karena selisihnya sudah > 12 bulan
+/// sehingga selalu jatuh di stream yang sama (PRESERVATION / REHABILITATION).
+///
+/// Dipakai untuk menaruh peringatan di UI, bukan untuk memblokir: owner 2026-11-16 memutuskan
+/// opsi "Hanya tahun" tetap ada, cukup diberi warning agar petugas sadar.
+bool streamIsCertain(TanamResult t, {DateTime? today}) {
+  if (!t.filled) return false;
+  if (t.precision == TanamPrecision.exactDate) return true;
+  final now = (today ?? DateTime.now()).toUtc();
+  // Tahun lampau: umur sudah lewat 12 bulan, tidak ada batas stream di rentang itu.
+  return t.year! < now.year;
+}
+
+/// Peringatan singkat saat stream belum pasti (dipakai di bawah input tahun tanam).
+String? streamWarn(TanamResult t, {DateTime? today}) {
+  if (!t.filled || streamIsCertain(t, today: today)) return null;
+  return 'Hanya tahun: stream dihitung dari 1 Januari, jadi bisa lebih tua dari sebenarnya. '
+      'Isi tanggal lengkap kalau tahu.';
+}
+
 /// Spherical ring area in m² (same formula as kbRingAreaSigned), rounded
 /// like B3b to 0.01 m². Accepts closed or open [lng, lat] rings.
 double ringAreaM2(List<List<double>> ring) {

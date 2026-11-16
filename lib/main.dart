@@ -1302,14 +1302,20 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
             onTap: _activeSent ? null : _pickTanam),
         if (t.error != null)
           Hint(t.error!, color: KC.error)
-        else if (t.filled && st != StreamCandidate.unknown)
+        else if (t.filled && st != StreamCandidate.unknown) ...[
           Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(
             key: const Key('streamHint'),
             crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
               const Text('Perkiraan stream:', style: TextStyle(fontSize: 12, color: KC.muted)),
               Pill(streamLabel(st), color: streamColors[streamLabel(st)]),
               const Text('· ditetapkan saat review', style: TextStyle(fontSize: 12, color: KC.muted)),
-            ]))
+            ])),
+          // Owner 2026-11-16: opsi "Hanya tahun" tetap ada, tetapi user harus sadar dampaknya.
+          if (streamWarn(t) case final w?) Padding(
+            key: const Key('streamWarn'),
+            padding: const EdgeInsets.only(top: 6),
+            child: Hint(w, color: KC.warn)),
+        ]
         else
           const Hint('Kalau tanggal pastinya tidak diketahui, pilih "Hanya tahun" di kalender.'),
       ]),

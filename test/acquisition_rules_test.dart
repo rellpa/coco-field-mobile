@@ -212,4 +212,35 @@ void main() {
     expect(find.byKey(const Key('areaInfo'), skipOffstage: false), findsOneWidget);
     expect(find.byKey(const Key('areaWarn'), skipOffstage: false), findsNothing);
   });
+
+  // Owner 2026-11-16: opsi "Hanya tahun" TETAP ADA, tetapi user harus sadar dampaknya.
+  testWidgets('tahun berjalan: warning Hanya tahun tampil, stream tetap terlihat', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: MemoryDraftStore())));
+    await tester.pumpAndSettle();
+    await setTahun(tester, '${DateTime.now().year}');
+    expect(find.byKey(const Key('streamHint'), skipOffstage: false), findsOneWidget,
+        reason: 'stream tetap ditampilkan, tidak disembunyikan');
+    expect(find.byKey(const Key('streamWarn'), skipOffstage: false), findsOneWidget,
+        reason: 'tahun berjalan harus ada warning');
+    expect(find.textContaining('Hanya tahun:', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('tahun lampau: tidak ada warning (pilihan itu aman)', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: MemoryDraftStore())));
+    await tester.pumpAndSettle();
+    await setTahun(tester, '2015');
+    expect(find.byKey(const Key('streamHint'), skipOffstage: false), findsOneWidget);
+    expect(find.byKey(const Key('streamWarn'), skipOffstage: false), findsNothing,
+        reason: 'tahun lampau tidak perlu warning');
+  });
+
+  testWidgets('warning tidak menghalangi simpan draft', (tester) async {
+    final store = MemoryDraftStore();
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpAndSettle();
+    await setTahun(tester, '${DateTime.now().year}');
+    expect(find.byKey(const Key('streamWarn'), skipOffstage: false), findsOneWidget);
+    await tapSave(tester);
+    expect(savedDrafts(store.values['fixture']!), isNotEmpty);
+  });
 }

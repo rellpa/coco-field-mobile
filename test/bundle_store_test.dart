@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:coco/acquisition_rules.dart' show StreamCandidate;
 import 'package:coco/bundle_store.dart';
 import 'package:coco/main.dart' show DraftStore;
+import 'package:coco/monev.dart' show monevAvail;
 import 'package:flutter_test/flutter_test.dart';
 
 class _Mem implements DraftStore {
@@ -165,5 +166,72 @@ void main() {
   test('id bundel tidak pernah dianggap id kebun server', () {
     expect(isBundleKebunId('bd-123'), isTrue);
     expect(isBundleKebunId('2364898a-df96-4bdf-a628-d0f9b4499487'), isFalse);
+  });
+
+  // --- poin 3 (owner 2026-11-16): bagian yang bergantung presisi ditahan ---------------
+  group('bagian ditahan saat stream belum pasti', () {
+    final today = DateTime.utc(2026, 11, 16);
+    KebunBundle mk(String tahun) => KebunBundle(
+          localId: 'bd-t', status: BundleStatus.lokal,
+          createdAt: '2026-11-16T04:00:00Z',
+          acquisition: {
+            'kebun': {'tahun_tanam': tahun},
+          },
+        );
+
+    test('tahun lampau: semua bagian stream terbuka', () {
+      final b = mk('2018'); // REHABILITATION
+      expect(b.stream(today: today), StreamCandidate.rehabilitation);
+      expect(b.streamIsCertain(today: today), isTrue);
+      final ok = bundleAllowedSections(b, today: today);
+      final locked = bundleLockedSections(b, today: today);
+      expect(locked, isEmpty);
+      // semua yang AVAIL untuk stream itu boleh
+      expect(ok, monevAvail['REHABILITATION']);
+      expect(ok, containsAll(['gap', 'req', 'yield']));
+    });
+
+    test('tahun berjalan (presisi tahun): gap/req/yield ditahan', () {
+      final b = mk('2026');
+      expect(b.stream(today: today), StreamCandidate.preservation); // terbaca lebih tua
+      expect(b.streamIsCertain(today: today), isFalse);
+      final ok = bundleAllowedSections(b, today: today);
+      final locked = bundleLockedSections(b, today: today);
+      expect(ok, containsAll(['dmp', 'lp', 'lt', 'util', 'vt']));
+      expect(ok, isNot(contains('gap')));
+      expect(locked, containsAll(['gap', 'req', 'yield']));
+      // tidak ada bagian yang hilang: terbuka + ditahan = AVAIL lengkap stream-nya
+      expect(([...ok, ...locked]..sort()), ([...monevAvail['PRESERVATION']!]..sort()));
+    });
+
+    test('tanggal lengkap tahun berjalan: semua terbuka (Development)', () {
+      final b = mk('2026-11-10');
+      expect(b.stream(today: today), StreamCandidate.development);
+      expect(b.streamIsCertain(today: today), isTrue);
+      final ok = bundleAllowedSections(b, today: today);
+      expect(bundleLockedSections(b, today: today), isEmpty);
+      expect(ok, monevAvail['DEVELOPMENT']);
+      expect(ok, isNot(contains('gap'))); // memang tidak ada di DEVELOPMENT, bukan ditahan
+    });
+
+    test('tahun kosong/keliru: hanya bagian aman', () {
+      for (final v in ['', 'bukan tahun']) {
+        final b = mk(v);
+        expect(b.streamIsCertain(today: today), isFalse, reason: v);
+        expect((bundleAllowedSections(b, today: today)..sort()),
+            ([...bundleSafeSections]..sort()), reason: v);
+      }
+    });
+
+    test('bundleSafeSections benar-benar irisan semua stream (bukan daftar karangan)', () {
+      final inter = monevAvail.values
+          .map((v) => v.toSet())
+          .reduce((a, b) => a.intersection(b))
+          .toList()
+        ..sort();
+      expect(([...bundleSafeSections]..sort()), inter);
+      // dan bagian berisiko = sisa AVAIL, saat ini gap/req/yield
+      expect((bundleRiskySections()..sort()), ['gap', 'req', 'yield']);
+    });
   });
 }

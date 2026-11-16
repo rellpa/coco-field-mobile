@@ -15,8 +15,9 @@
 // adalah fungsi murni dari tahun tanam — sama dengan deriveStream server (rv1_promote.js:112).
 import 'dart:convert';
 
-import 'acquisition_rules.dart' show deriveStream, parseTanam, StreamCandidate;
+import 'acquisition_rules.dart' as rules;
 import 'main.dart' show DraftStore;
+import 'monev.dart' show monevAvail;
 
 /// Status bundel. `LOKAL` = masih di perangkat, belum diajukan.
 enum BundleStatus { lokal, menungguAcc, ditolak }
@@ -112,7 +113,14 @@ class KebunBundle {
   /// Stream kebun hasil turunan tahun tanam — dipakai untuk AVAIL bagian Monev & scope GAP.
   /// Sama dengan server (rv1_promote.js deriveStream), jadi bundel divalidasi terhadap stream
   /// yang sama seperti nanti setelah kebun lahir.
-  StreamCandidate stream({DateTime? today}) => bundleStreamOf(tahunTanam, today: today);
+  rules.StreamCandidate stream({DateTime? today}) => bundleStreamOf(tahunTanam, today: today);
+
+  /// Apakah stream pasti dari tahun tanam yang diisi? `false` bila hanya tahun berjalan
+  /// (presisi tahun) — lihat acquisition_rules.streamIsCertain.
+  bool streamIsCertain({DateTime? today}) {
+    final t = rules.parseTanam(tahunTanam);
+    return t.ok && t.filled && rules.streamIsCertain(t, today: today);
+  }
 
   Map<String, dynamic> toJson() => {
         'version': 1,
@@ -145,11 +153,43 @@ class KebunBundle {
 const bundleIdPrefix = 'bd-';
 
 /// Stream dari teks tahun tanam. Kosong/keliru → `unknown` (perilaku server: `UNKNOWN`).
-StreamCandidate bundleStreamOf(String tahunTanam, {DateTime? today}) {
-  if (tahunTanam.trim().isEmpty) return StreamCandidate.unknown;
-  final t = parseTanam(tahunTanam);
-  if (!t.ok || !t.filled) return StreamCandidate.unknown; // kosong/keliru = UNKNOWN, sama dengan server
-  return deriveStream(t, today: today);
+rules.StreamCandidate bundleStreamOf(String tahunTanam, {DateTime? today}) {
+  if (tahunTanam.trim().isEmpty) return rules.StreamCandidate.unknown;
+  final t = rules.parseTanam(tahunTanam);
+  if (!t.ok || !t.filled) return rules.StreamCandidate.unknown; // kosong/keliru = UNKNOWN, sama dengan server
+  return rules.deriveStream(t, today: today);
+}
+
+/// Bagian Monev yang tersedia untuk SEMUA stream — aman diisi walau stream belum pasti.
+///
+/// Kenapa perlu: untuk bundel, stream menentukan bagian mana yang boleh diisi. Kalau petugas memilih
+/// "Hanya tahun" pada tahun berjalan, stream bisa terbaca lebih tua (DEV→PRES, lihat
+/// acquisition_rules.streamIsCertain). Jadi bagian yang hanya ada di sebagian stream ditahan dulu.
+/// Datanya diambil dari [monevAvail] — bukan daftar kedua yang bisa melenceng.
+const bundleSafeSections = ['dmp', 'lp', 'lt', 'util', 'vt'];
+
+/// Bagian yang HANYA tersedia di sebagian stream: bergantung presisi tahun tanam.
+/// Saat ini `gap`, `req`, `yield` (tidak ada di DEVELOPMENT).
+List<String> bundleRiskySections() {
+  final all = <String>{for (final v in monevAvail.values) ...v};
+  return [for (final s in all) if (!bundleSafeSections.contains(s)) s];
+}
+
+/// Bagian yang boleh diisi untuk bundel ini.
+///
+/// `certain == true` → semua bagian stream hasil turunan tahun tanam.
+/// `certain == false` → hanya bagian yang ada di semua stream; sisanya ditahan sampai tanggal lengkap.
+List<String> bundleAllowedSections(KebunBundle b, {DateTime? today}) {
+  final avail = monevAvail[bundleStreamCode(b.tahunTanam, today: today)] ?? const <String>[];
+  if (b.streamIsCertain(today: today)) return avail;
+  return [for (final s in avail) if (bundleSafeSections.contains(s)) s];
+}
+
+/// Bagian yang ditahan karena stream belum pasti, urut sesuai AVAIL stream-nya.
+List<String> bundleLockedSections(KebunBundle b, {DateTime? today}) {
+  if (b.streamIsCertain(today: today)) return const <String>[];
+  final avail = monevAvail[bundleStreamCode(b.tahunTanam, today: today)] ?? const <String>[];
+  return [for (final s in avail) if (!bundleSafeSections.contains(s)) s];
 }
 
 /// Kode stream untuk daftar kebun & AVAIL Monev (`DEVELOPMENT`, `PRESERVATION`, ...).
