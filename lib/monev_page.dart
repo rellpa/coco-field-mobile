@@ -823,7 +823,15 @@ class _MonevFormState extends State<MonevForm> {
       if (e['dmp'] != null) Hint(e['dmp']!, color: KC.error),
       const SizedBox(height: 8),
       if (acts.isEmpty)
-        const Text('Belum ada aktivitas aktif untuk stream ini di master.', style: TextStyle(fontSize: 13, color: KC.muted)),
+        const Padding(
+          padding: EdgeInsets.only(bottom: 4),
+          child: Text(
+            'Belum ada aktivitas aktif untuk stream ini di master. '
+            'Hama & penyakit di bawah tetap bisa dicatat.',
+            key: Key('monevDmpNoActs'),
+            style: TextStyle(fontSize: 13, color: KC.muted),
+          ),
+        ),
       for (final a in acts) _actCard(a, m, dmpStateOf(a, kx.hist, d.date), e['dmp_${a.id}']),
       const SizedBox(height: 4),
       const FieldLabel('Hama & penyakit teramati', optional: true),

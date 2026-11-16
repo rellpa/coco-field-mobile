@@ -17,16 +17,16 @@ import 'server.dart';
 /// Paritas: test/monev_vectors.json (dibuat dari web + server oleh seed/p1c_parity.test.js).
 
 const monevAvail = {
-  'DEVELOPMENT': ['lp', 'lt', 'vt', 'util'],
-  // Owner 2026-11-16: LP/LT/VT dibuka untuk semua stream (fokus pencatatan, record history).
-  // Stream UNKNOWN = kebun yang belum ada data tahun tanam (boleh sudah ada polygon atau masih
-  // kebun sementara) -> aturannya disamakan dengan stream lain; data tahun tanam menyusul satu
-  // per satu. 'dmp' belum dibuka karena master aktivitas dampingan belum punya baris untuk
-  // stream UNKNOWN (hanya PRESERVATION & REHABILITATION) -> bagian itu akan tampil kosong.
-  // Paritas web B9 v31 + server p1c_monev.js (AVAIL sama persis).
+  // Owner 2026-11-16 (v32): 'dmp' dibuka untuk SEMUA stream, termasuk DEVELOPMENT & UNKNOWN.
+  // Master aktivitas dampingan hanya punya baris PRESERVATION & REHABILITATION, tetapi bagian dmp
+  // juga memuat hama & penyakit yang TIDAK difilter stream -> untuk stream tanpa master aktivitas,
+  // bagian ini tetap dipakai mencatat hama/penyakit; daftar aktivitas tampil dengan keterangan
+  // "Belum ada aktivitas aktif untuk stream ini di master" (bukan error).
+  // Paritas web B9 v32 + server p1c_monev.js (AVAIL sama persis).
+  'DEVELOPMENT': ['lp', 'lt', 'vt', 'util', 'dmp'],
   'PRESERVATION': ['gap', 'req', 'dmp', 'yield', 'util', 'lp', 'lt', 'vt'],
   'REHABILITATION': ['gap', 'req', 'dmp', 'yield', 'util', 'lp', 'lt', 'vt'],
-  'UNKNOWN': ['gap', 'req', 'yield', 'util', 'lp', 'lt', 'vt'],
+  'UNKNOWN': ['gap', 'req', 'yield', 'util', 'lp', 'lt', 'vt', 'dmp'],
 };
 /// Bagian yang sudah bisa dikirim dari app (p1c-1 + p1c-2 + p1d).
 const monevSupported = ['gap', 'req', 'yield', 'dmp', 'util', 'lp', 'lt', 'vt'];

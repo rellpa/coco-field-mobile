@@ -5,8 +5,11 @@ import 'package:coco/monev_dev.dart';
 // Owner 2026-11-16: pencatatan per stream dibuka (opsi A).
 // LT/LP/VT tidak lagi hanya DEVELOPMENT dan sifatnya OPSIONAL: tersedia untuk stream apa pun,
 // tapi tidak wajib dipilih. Stream UNKNOWN (kebun belum ada data tahun tanam) disamakan dengan
-// stream lain, kecuali 'dmp' (master aktivitas dampingan belum punya baris UNKNOWN).
-// Patokan: web B9 v31 + server p1c_monev.js AVAIL (sama persis).
+// stream lain.
+// Owner 2026-11-16 (v32): 'dmp' DIBUKA untuk semua stream. Master aktivitas dampingan hanya punya
+// baris PRESERVATION/REHABILITATION, tetapi bagian dmp juga memuat hama & penyakit yang tidak
+// difilter stream -> untuk stream tanpa master, bagian ini tetap dipakai mencatat hama/penyakit.
+// Patokan: web B9 v32 + server p1c_monev.js AVAIL (sama persis).
 // Test ini mengunci paritas ketiga tempat itu supaya tidak mundur diam-diam.
 void main() {
   const lpv = ['lp', 'lt', 'vt'];
@@ -22,7 +25,8 @@ void main() {
 
   test('AVAIL: bagian khusus stream tetap tidak bocor', () {
     // Bagian budidaya Preservation tidak boleh muncul di kebun Development.
-    for (final x in ['gap', 'req', 'dmp', 'yield']) {
+    // v32: 'dmp' DIKELUARKAN dari daftar ini karena sekarang tersedia untuk semua stream.
+    for (final x in ['gap', 'req', 'yield']) {
       expect(monevAvail['DEVELOPMENT']!.contains(x), isFalse, reason: 'DEVELOPMENT tidak boleh punya $x');
       expect(monevAvail['PRESERVATION']!.contains(x), isTrue, reason: 'PRESERVATION harus punya $x');
     }
@@ -30,15 +34,20 @@ void main() {
     for (final s in ['DEVELOPMENT', 'PRESERVATION', 'REHABILITATION', 'UNKNOWN']) {
       expect(monevAvail[s]!.contains('util'), isTrue, reason: '$s harus punya util');
     }
-    // DMP tetap hanya untuk stream yang punya master aktivitas dampingan.
-    expect(monevAvail['UNKNOWN']!.contains('dmp'), isFalse);
   });
 
-  test('AVAIL: stream tak dikenal ikut aturan stream lain (kecuali dmp)', () {
-    // UNKNOWN = kebun yang belum ada data tahun tanam. Aturannya disamakan dengan stream lain,
-    // kecuali 'dmp' yang master aktivitasnya belum ada untuk stream ini.
-    expect(monevAvail['UNKNOWN'], ['gap', 'req', 'yield', 'util', 'lp', 'lt', 'vt']);
-    expect(monevAvail['UNKNOWN']!.contains('dmp'), isFalse);
+  test('AVAIL v32: dmp tersedia untuk semua stream (hama/penyakit tetap bisa dicatat)', () {
+    for (final s in ['DEVELOPMENT', 'PRESERVATION', 'REHABILITATION', 'UNKNOWN']) {
+      expect(monevAvail[s]!.contains('dmp'), isTrue, reason: '$s harus punya dmp');
+    }
+    // DEVELOPMENT hanya bertambah dmp; tidak ada bagian budidaya lain yang bocor.
+    expect(monevAvail['DEVELOPMENT'], ['lp', 'lt', 'vt', 'util', 'dmp']);
+  });
+
+  test('AVAIL: stream tak dikenal ikut aturan stream lain (8 bagian)', () {
+    // UNKNOWN = kebun yang belum ada data tahun tanam. Aturannya sama persis dengan stream lain;
+    // v32 tidak ada lagi bagian yang dikecualikan.
+    expect(monevAvail['UNKNOWN'], ['gap', 'req', 'yield', 'util', 'lp', 'lt', 'vt', 'dmp']);
   });
 
   test('LP/LT/VT opsional: tidak memilihnya bukan pelanggaran aturan', () {
