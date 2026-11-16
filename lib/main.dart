@@ -96,7 +96,11 @@ class AcquisitionDraft {
     this.petaniId = '', this.kampungId = '', this.jenisId = '',
     this.notes = '', this.keterangan = '',
     this.petaniMode = 'sidx', this.calonPetaniId = '', this.savedAt = '', this.geo,
+    this.asBundle = false,
   });
+  /// Owner 2026-11-17: pilihan ini dipindah ke AWAL form (bukan tombol di akhir) supaya petugas
+  /// sadar sejak awal. `true` = kebun ini dikumpulkan sebagai bundle (semua bagian, satu ACC).
+  final bool asBundle;
   /// Lokasi pengisi saat simpan (validasi kehadiran, owner 2026-11-11), dinilai
   /// terhadap polygon draft ini; dikirim sebagai `geo_check` (kebun_geo.dart).
   final Map<String, dynamic>? geo;
@@ -152,6 +156,7 @@ class AcquisitionDraft {
       jenisId: _str(json['jenisId']),
       notes: _str(json['notes']), keterangan: _str(json['keterangan']),
       petaniMode: json['petaniMode'] == 'baru' ? 'baru' : 'sidx',
+      asBundle: json['asBundle'] == true,
       calonPetaniId: _str(json['calonPetaniId']), savedAt: _str(json['savedAt']),
       geo: json['geo'] is Map ? (json['geo'] as Map).cast<String, dynamic>() : null,
       evidence: json['evidence'] is List
@@ -169,7 +174,7 @@ class AcquisitionDraft {
     'petani': petani, 'kampung': kampung, 'tahun': tahun, 'jenis': jenis,
     'petaniId': petaniId, 'kampungId': kampungId, 'jenisId': jenisId,
     'notes': notes, 'keterangan': keterangan,
-    'petaniMode': petaniMode, 'calonPetaniId': calonPetaniId,
+    'petaniMode': petaniMode, 'calonPetaniId': calonPetaniId, 'asBundle': asBundle,
     'polygon': polygon, 'polygonInput': polygonInput,
     'clientSubmissionId': clientSubmissionId, 'savedAt': savedAt,
     'evidence': [for (final e in evidence) e.toJson()],
@@ -372,6 +377,8 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   final _keterangan = TextEditingController();
   String _petaniId = '', _kampungId = '', _jenisId = '';
   String _petaniMode = 'sidx';
+  /// Pilihan di step awal: kebun ini bundle atau pengajuan biasa.
+  bool _asBundle = false;
   // Calon petani (petani baru) yang sedang diedit di form.
   final _cpNama = TextEditingController();
   final _cpHp = TextEditingController();
@@ -429,6 +436,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     _calon = [];
     _fillCalon(null);
     _petaniMode = 'sidx';
+    _asBundle = false;
     _drafts = [];
     _activeIndex = null;
     _message = '';
@@ -497,6 +505,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     _evidence = List.of(draft.evidence);
     _draftId = draft.clientSubmissionId;
     _petaniMode = draft.petaniMode;
+    _asBundle = draft.asBundle;
     _kampungHint = '';
     _fillCalon(draft.petaniMode == 'baru'
         ? _calon.where((c) => c.id == draft.calonPetaniId).firstOrNull : null);
@@ -591,7 +600,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     polygonInput: _polygonInput.text,
     petaniId: _petaniId, kampungId: _kampungId, jenisId: _jenisId,
     notes: _notes.text.trim(), keterangan: _keterangan.text.trim(),
-    petaniMode: _petaniMode,
+    petaniMode: _petaniMode, asBundle: _asBundle,
   );
 
   /// Apa yang masih kurang supaya draft bisa diajukan (cerminan B3b
@@ -626,6 +635,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   bool get _hasUnsavedChanges {
     final saved = _activeIndex == null
         ? const AcquisitionDraft() : _drafts[_activeIndex!];
+    if (_asBundle != saved.asBundle) return true;
     if (_petaniMode != saved.petaniMode) return true;
     if (_petaniMode == 'baru') {
       final sc = _calon.where((c) => c.id == saved.calonPetaniId).firstOrNull;
@@ -793,7 +803,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       _drafts = next;
       _activeIndex = null;
       _showDraft(next.isEmpty ? AcquisitionDraft() : next.first);
-      _message = 'Bundel dibuat. Lanjut isi GAP/Monev dari Home, lalu Ajukan bundel.';
+      _message = 'Bundle dibuat. Lanjut isi GAP/Monev dari Home, lalu Ajukan bundle.';
     });
   }
 
@@ -931,6 +941,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       geo: geo,
       petani: calon?.nama ?? (_petaniMode == 'baru' ? '' : _petani.text), kampung: _kampung.text,
       petaniMode: _petaniMode, calonPetaniId: calon?.id ?? '',
+      asBundle: _asBundle,
       tahun: _tahun.text, jenis: _jenis.text,
       polygonInput: _polygonInput.text, polygon: polygon,
       clientSubmissionId: _draftId, evidence: List.of(_evidence),
@@ -1322,7 +1333,64 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     ]);
   }
 
+  /// Pilihan di AWAL form (owner 2026-11-17): bundle atau pengajuan biasa.
+  ///
+  /// Ditaruh di atas, bukan sebagai tombol di akhir, karena pilihannya mengubah alur:
+  /// - biasa  : akuisisi diajukan sendiri; GAP/Monev baru bisa diisi setelah kebun di-ACC.
+  /// - bundle : semua bagian diisi dulu (termasuk offline), lalu SATU pengajuan, satu ACC.
+  /// Kalau pilihan ini tersembunyi di akhir, petugas baru sadar setelah terlanjur mengisi.
+  Widget _bundleChoice() => Column(
+    key: const Key('bundleChoice'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text('Kebun ini untuk apa?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+      const Padding(
+        padding: EdgeInsets.only(top: 4, bottom: 10),
+        child: Text('Menentukan cara pengajuannya, bukan isinya.', style: TextStyle(fontSize: 12, color: KC.muted)),
+      ),
+      _bundleOption(
+        key: const Key('bundleChoiceNo'), on: !_asBundle,
+        onTap: () => setState(() => _asBundle = false),
+        title: 'Pengajuan biasa',
+        sub: 'Kebun sudah ada / akan didaftarkan dulu. GAP & Monev diisi setelah kebun di-ACC.',
+      ),
+      const SizedBox(height: 8),
+      _bundleOption(
+        key: const Key('bundleChoiceYes'), on: _asBundle,
+        onTap: () => setState(() => _asBundle = true),
+        title: 'Bundle — kunjungan lengkap',
+        sub: 'Belum ada di sistem. Isi akuisisi + GAP + Monev + foto di kunjungan ini, '
+            'diajukan SEKALI, satu kali ACC. Bisa dikerjakan offline.',
+      ),
+    ]);
+
+  Widget _bundleOption({required Key key, required bool on, required VoidCallback onTap,
+      required String title, required String sub}) =>
+    InkWell(
+      key: key, onTap: onTap, borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: on ? KC.green.withValues(alpha: 0.07) : Colors.white,
+          border: Border.all(color: on ? KC.green : KC.border2, width: on ? 1.6 : 1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(on ? Icons.radio_button_checked : Icons.radio_button_off,
+              size: 20, color: on ? KC.green : KC.muted),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700,
+                color: on ? KC.green : KC.text)),
+            const SizedBox(height: 2),
+            Text(sub, style: const TextStyle(fontSize: 11.5, color: KC.muted, height: 1.35)),
+          ])),
+        ]),
+      ));
+
   Widget _stepPetani() => FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _bundleChoice(),
+    const SizedBox(height: 12),
     if (_petaniMode == 'baru')
       _petaniBaru()
     else
@@ -1588,22 +1656,17 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
                   const Icon(Icons.chevron_right, size: 18),
                 ]),
               )
-            else ...[
-              // Bundel kebun baru (doc 140): satu kunjungan, satu ACC. Petugas yang mau lanjut mengisi
-              // GAP/Monev di kunjungan yang sama memakai jalur ini — kebunnya belum ada di server,
-              // jadi tidak bisa diajukan per bagian.
-              if (widget.user != null)
-                TextButton.icon(
-                  key: const Key('makeBundle'),
-                  onPressed: _saving ? null : _makeBundle,
+            else if (_asBundle && widget.user != null)
+              // Pilihan "bundle" sudah diambil di step awal, jadi tombolnya juga satu — tidak ada
+              // dua tombol yang membuat petugas ragu mana yang benar.
+              FilledButton.icon(key: const Key('makeBundle'), onPressed: canSubmit ? _makeBundle : null,
+                  style: FilledButton.styleFrom(minimumSize: const Size(190, 48)),
                   icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                  label: const Text('Jadikan bundel'),
-                ),
-              const SizedBox(width: 8),
+                  label: const Text('Ajukan bundle'))
+            else
               FilledButton(key: const Key('submitDraft'), onPressed: canSubmit ? _submitDraft : null,
                   style: FilledButton.styleFrom(minimumSize: const Size(140, 48)),
                   child: const Text('Ajukan')),
-            ],
           ]),
         ]),
       )),

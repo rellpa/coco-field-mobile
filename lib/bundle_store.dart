@@ -37,7 +37,7 @@ const _codeStatus = {
 
 /// Label yang tampil di daftar pilih kebun (doc 140 §6.2).
 const _statusLabel = {
-  BundleStatus.lokal: 'BUNDEL · belum diajukan',
+  BundleStatus.lokal: 'BUNDLE · belum diajukan',
   BundleStatus.menungguAcc: 'MENUNGGU ACC',
   BundleStatus.ditolak: 'DITOLAK · perbaiki',
 };

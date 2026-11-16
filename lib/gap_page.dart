@@ -240,12 +240,12 @@ class _GapPageState extends State<GapPage> {
       setState(() => _message = 'Belum login');
       return;
     }
-    setState(() { _busy = true; _message = 'Menyimpan ke bundel…'; });
+    setState(() { _busy = true; _message = 'Menyimpan ke bundle…'; });
     try {
       final bs = BundleStore(store: widget.store, userId: uid);
       final b = await bs.get(d.kebunId);
       if (b == null) {
-        setState(() { _message = 'Bundel kebun ini tidak ditemukan di HP'; _busy = false; });
+        setState(() { _message = 'Bundle kebun ini tidak ditemukan di HP'; _busy = false; });
         return;
       }
       bundleAbsorbGap(b, {
@@ -274,11 +274,11 @@ class _GapPageState extends State<GapPage> {
           _drafts = next;
           _active = null;
           _savedJson = '';
-          _message = 'Assessment GAP masuk bundel · ikut terkirim saat Ajukan bundel';
+          _message = 'Assessment GAP masuk bundle · ikut terkirim saat Ajukan bundle';
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _message = 'Gagal menyimpan ke bundel: $e');
+      if (mounted) setState(() => _message = 'Gagal menyimpan ke bundle: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

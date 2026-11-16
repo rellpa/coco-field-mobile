@@ -61,14 +61,14 @@ void main() {
       expect(out.containsKey(k), isTrue, reason: 'harus punya $k');
     }
     expect(out['id'], 'bd-9');
-    expect(out['label'], 'BUNDEL · belum diajukan · Pak Tani · Sukamaju');
+    expect(out['label'], 'BUNDLE · belum diajukan · Pak Tani · Sukamaju');
     expect(out['devFinal'], isFalse);
     expect(out['contDone'], isFalse);
   });
 
   test('status bundel jadi label kode di baris pertama', () {
     expect(bundleKebunRow(_b('bd-1', st: BundleStatus.lokal))['label'],
-        startsWith('BUNDEL · belum diajukan'));
+        startsWith('BUNDLE · belum diajukan'));
     expect(bundleKebunRow(_b('bd-2', st: BundleStatus.menungguAcc))['label'],
         startsWith('MENUNGGU ACC'));
     expect(bundleKebunRow(_b('bd-3', st: BundleStatus.ditolak))['label'],

@@ -1,4 +1,4 @@
-// Tes integrasi alur bundel (doc 140 langkah 3) — tanpa UI, tapi lewat lapisan yang sebenarnya
+// Tes integrasi alur bundle (doc 140 langkah 3) — tanpa UI, tapi lewat lapisan yang sebenarnya
 // dipakai app: BundleStore (simpanan) -> mergeKebunWithBundles (daftar kebun) -> bundleAbsorb* (isi)
 // -> bundlePayload (kirim) -> bundleMarkSubmitted (status).
 //
@@ -108,7 +108,7 @@ void main() {
     final again = (await BundleStore(store: store, userId: uid).get(b.localId))!;
     expect(again.status, BundleStatus.menungguAcc);
     expect(again.submissionId, cid);
-    expect(bundleSubmitBlocker(again, today: today), 'Bundel sudah diajukan, menunggu ACC');
+    expect(bundleSubmitBlocker(again, today: today), 'Bundle sudah diajukan, menunggu ACC');
   });
 
   test('ditolak: bisa dikoreksi lalu diajukan ulang dengan id yang sama', () async {

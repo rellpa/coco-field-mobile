@@ -70,7 +70,7 @@ List<String> bundleFilledSections(KebunBundle b) =>
 String? bundleSubmitBlocker(KebunBundle b, {DateTime? today}) {
   if (b.acquisition.isEmpty) return 'Akuisisi belum diisi';
   if (b.status == BundleStatus.ditolak) return null; // justru boleh diajukan ulang setelah dikoreksi
-  if (b.status == BundleStatus.menungguAcc) return 'Bundel sudah diajukan, menunggu ACC';
+  if (b.status == BundleStatus.menungguAcc) return 'Bundle sudah diajukan, menunggu ACC';
   return null;
 }
 

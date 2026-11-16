@@ -120,7 +120,7 @@ void main() {
 
     test('MENUNGGU_ACC: ditahan (jangan kirim dobel)', () {
       expect(bundleSubmitBlocker(mk(st: BundleStatus.menungguAcc), today: today),
-          'Bundel sudah diajukan, menunggu ACC');
+          'Bundle sudah diajukan, menunggu ACC');
     });
 
     test('DITOLAK: boleh diajukan ulang setelah dikoreksi', () {

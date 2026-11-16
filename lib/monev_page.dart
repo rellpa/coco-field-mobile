@@ -174,7 +174,7 @@ class _MonevPageState extends State<MonevPage> {
     if (uid == null) return 'Belum login';
     final bs = BundleStore(store: widget.store, userId: uid);
     final b = await bs.get(d.kebunId);
-    if (b == null) return 'Bundel kebun ini tidak ditemukan di HP';
+    if (b == null) return 'Bundle kebun ini tidak ditemukan di HP';
     // Evidence bundel di-upload saat Ajukan bundel (butuh jaringan); di sini cukup tanpa attachment
     // supaya tetap jalan offline — tujuan fiturnya justru mencatat saat tidak ada sinyal.
     final payload = d.payload(const {}, userId: uid, username: widget.user.username);

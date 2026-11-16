@@ -774,10 +774,10 @@ class _HomePageState extends State<HomePage> {
   /// Ditampilkan terpisah dari daftar pengajuan karena statusnya berbeda: bundel belum tentu
   /// terkirim, dan yang bisa diajukan hanya bundel berstatus LOKAL / DITOLAK.
   Widget _bundlesCard() => _section(
-        'BUNDEL KEBUN BARU',
+        'BUNDLE KEBUN BARU',
         Icons.inventory_2_outlined,
         key: const Key('bundleList'),
-        trailing: Text('${_bundles.length} bundel',
+        trailing: Text('${_bundles.length} bundle',
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: KC.green)),
         children: [
           for (final b in _bundles)
@@ -832,10 +832,10 @@ class _HomePageState extends State<HomePage> {
     if (u == null || svc == null) return;
     final filled = bundleFilledSections(b);
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-      title: const Text('Ajukan bundel ke server?'),
+      title: const Text('Ajukan bundle ke server?'),
       content: Text('${b.petaniNama} · ${b.kampungNama}\n'
           '${filled.isEmpty ? 'Hanya akuisisi' : '${filled.length} bagian: ${filled.join(', ')}'}\n\n'
-          'Bundel diajukan sebagai SATU pengajuan. Setelah di-ACC, kebun + semua bagiannya masuk sekaligus.'),
+          'Bundle diajukan sebagai SATU pengajuan. Setelah di-ACC, kebun + semua bagiannya masuk sekaligus.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
         TextButton(key: const Key('bundleConfirmSubmit'), onPressed: () => Navigator.pop(c, true),
@@ -854,13 +854,13 @@ class _HomePageState extends State<HomePage> {
       await BundleStore(store: widget.store, userId: u.id).put(b);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Bundel terkirim · menunggu ACC')));
+            const SnackBar(content: Text('Bundle terkirim · menunggu ACC')));
       }
     } on ApiException catch (e) {
       // Gagal kirim: bundel TIDAK diubah, tetap LOKAL supaya bisa dicoba lagi.
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
-            e is ApiOffline ? 'Belum terkirim: ${e.message}. Bundel aman di HP.' : 'Belum terkirim: ${e.message}')));
+            e is ApiOffline ? 'Belum terkirim: ${e.message}. Bundle aman di HP.' : 'Belum terkirim: ${e.message}')));
       }
     } finally {
       if (mounted) setState(() => _bundleBusy = '');
