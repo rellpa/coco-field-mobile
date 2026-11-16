@@ -35,9 +35,9 @@ class _NoNet implements ApiTransport {
       Future.error(const ApiOffline('preview'));
 }
 
-Future<void> _pump(WidgetTester t, _Mem store, {SessionUser? user}) async {
+Future<void> _pump(WidgetTester t, _Mem store, {SessionUser? user, bool initialBundle = false}) async {
   await t.pumpWidget(MaterialApp(home: AcquisitionDraftPage(
-    owner: 'fixture', store: store, mapTiles: false,
+    owner: 'fixture', store: store, mapTiles: false, initialBundle: initialBundle,
     submit: user == null ? null
         : SubmitService(api: NocoApi(const _NoNet()), store: store, userId: user.id),
     user: user,
@@ -117,5 +117,27 @@ void main() {
     expect(btn, findsOneWidget);
     await saveForm(tester);
     expect(_draft(store)['asBundle'], isTrue, reason: 'perubahan pilihan ikut tersimpan');
+  });
+
+  // --- mode dari layar awal (AcqModePage) ------------------------------------------------
+  testWidgets('mode dipilih di layar awal: pilihan TIDAK ditanyakan lagi di form', (tester) async {
+    await _pump(tester, _Mem(), initialBundle: true);
+    expect(find.byKey(const Key('bundleChoice')), findsNothing,
+        reason: 'sudah dipilih di layar awal, jangan ditanya dua kali');
+  });
+
+  testWidgets('mode bundle dari layar awal: tombolnya langsung "Ajukan bundle"', (tester) async {
+    await _pump(tester, _Mem(), initialBundle: true,
+        user: const SessionUser(id: 7, username: 'ian', roles: ['plant_ff']));
+    await goStep(tester, 4);
+    expect(find.byKey(const Key('makeBundle')), findsOneWidget);
+    expect(find.byKey(const Key('submitDraft')), findsNothing);
+  });
+
+  testWidgets('mode bundle tersimpan di draft walau tidak memilih di form', (tester) async {
+    final store = _Mem();
+    await _pump(tester, store, initialBundle: true);
+    await saveForm(tester);
+    expect(_draft(store)['asBundle'], isTrue);
   });
 }

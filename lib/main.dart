@@ -346,7 +346,11 @@ class AcquisitionDraftPage extends StatefulWidget {
     this.evidenceStore = const AppDirEvidenceStore(),
     this.lookups = const FixtureLookups(),
     this.submit, this.user, this.openIndex, this.startNew = false, this.startHere = false,
+    this.initialBundle = false,
   });
+  /// Mode yang sudah dipilih di layar awal ([AcqModePage]). Form menyesuaikan tombolnya, jadi
+  /// pilihan tidak ditanyakan dua kali.
+  final bool initialBundle;
   /// Dari Peta kebun "Ajukan kebun baru di lokasi ini": draft baru + saran kampung dari GPS.
   final bool startHere;
   /// Dari beranda: buka draft ke-[openIndex], atau mulai draft baru.
@@ -379,6 +383,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   String _petaniMode = 'sidx';
   /// Pilihan di step awal: kebun ini bundle atau pengajuan biasa.
   bool _asBundle = false;
+  bool _modePinned = false;
   // Calon petani (petani baru) yang sedang diedit di form.
   final _cpNama = TextEditingController();
   final _cpHp = TextEditingController();
@@ -413,6 +418,10 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     _polygonInput.addListener(_refresh);
     _petani.addListener(_refresh);
     for (final c in [_cpNama, _cpHp, _cpNik]) { c.addListener(_refresh); }
+    // Mode yang dipilih di layar awal (AcqModePage) mengikat sejak form dibuka — jangan menunggu
+    // `_showDraft`, karena form baru tidak selalu melewatinya.
+    _modePinned = widget.initialBundle;
+    _asBundle = widget.initialBundle;
     _load();
   }
 
@@ -505,7 +514,10 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     _evidence = List.of(draft.evidence);
     _draftId = draft.clientSubmissionId;
     _petaniMode = draft.petaniMode;
-    _asBundle = draft.asBundle;
+    // Mode yang sudah dipilih di layar awal mengikat isi form: kalau petugas memilih bundle, form
+    // langsung dalam keadaan bundle dan pilihannya tidak ditanyakan lagi.
+    _modePinned = widget.initialBundle;
+    _asBundle = _modePinned ? true : draft.asBundle;
     _kampungHint = '';
     _fillCalon(draft.petaniMode == 'baru'
         ? _calon.where((c) => c.id == draft.calonPetaniId).firstOrNull : null);
@@ -1392,8 +1404,11 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       ));
 
   Widget _stepPetani() => FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    _bundleChoice(),
-    const SizedBox(height: 12),
+    // Pilihan mode sudah diambil di layar awal (AcqModePage), jadi tidak ditanyakan dua kali.
+    if (!_modePinned) ...[
+      _bundleChoice(),
+      const SizedBox(height: 12),
+    ],
     if (_petaniMode == 'baru')
       _petaniBaru()
     else

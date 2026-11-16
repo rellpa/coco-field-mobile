@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'app_env.dart' show appMeta;
 import 'app_shell.dart' show BootstrapGapSource;
 import 'bundle_send.dart';
+import 'acq_mode_page.dart';
 import 'bundle_hub.dart';
 import 'bundle_store.dart';
 import 'demo_ui.dart' show DemoPill;
@@ -335,13 +336,23 @@ class _HomePageState extends State<HomePage> {
     return roles.any(slCanInput);
   }
 
-  Future<void> _openAcq({int? index, bool fresh = false, bool here = false}) async {
+  Future<void> _openAcq({int? index, bool fresh = false, bool here = false, bool? asBundle}) async {
     final b = widget.data;
+    // Owner 2026-11-17: pilihan mode ditanyakan SEBELUM form, bukan di dalamnya. Hanya untuk
+    // kunjungan BARU (fresh) — membuka draft lama tidak perlu ditanya lagi, modenya sudah tersimpan.
+    var bundleMode = asBundle;
+    if (bundleMode == null && fresh) {
+      final mode = await Navigator.push<AcqMode>(context,
+          MaterialPageRoute(builder: (_) => const AcqModePage()));
+      if (mode == null || !mounted) return; // dibatalkan
+      bundleMode = mode == AcqMode.bundle;
+    }
     final made = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) => b == null
-            ? AcquisitionDraftPage(owner: widget.owner, store: widget.store, openIndex: index, startNew: fresh)
+            ? AcquisitionDraftPage(owner: widget.owner, store: widget.store, openIndex: index,
+                startNew: fresh, initialBundle: bundleMode ?? false)
             : AcquisitionDraftPage(
                 owner: widget.owner,
                 store: widget.store,
@@ -351,6 +362,7 @@ class _HomePageState extends State<HomePage> {
                 lookups: ServerLookups(b, api: widget.api),
                 submit: widget.submit,
                 user: widget.user,
+                initialBundle: bundleMode ?? false,
               ),
       ),
     );
