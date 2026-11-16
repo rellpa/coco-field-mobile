@@ -477,7 +477,7 @@ class _MonevFormState extends State<MonevForm> {
       if (d.activeSections.contains(s)) s, 'kirim'];
   static const _stepLabel = {
     'umum': 'Umum', 'gap': 'GAP', 'req': 'Bantuan', 'yield': 'Panen', 'dmp': 'Dampingan', 'vt': 'Tertanam',
-    'lt': 'Lubang', 'lp': 'Lahan', 'util': 'Manfaat', 'kirim': 'Kirim',
+    'lt': 'Lubang', 'lp': 'Lahan', 'util': 'Manfaat', 'kirim': 'Ajukan',
   };
   int _step = 0;
   final Set<String> _visited = {};
@@ -584,7 +584,7 @@ class _MonevFormState extends State<MonevForm> {
             const SizedBox(width: 10),
             Expanded(child: FilledButton(key: const Key('monevSend'), onPressed: _busy ? null : _send,
                 child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Kirim'))),
+                    : const Text('Ajukan'))),
           ],
         ]),
       )),

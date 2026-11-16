@@ -521,7 +521,7 @@ class _ActionSheetState extends State<_ActionSheet> {
               Expanded(child: OutlinedButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Batal'))),
               const SizedBox(width: 10),
               Expanded(child: FilledButton(key: const Key('dopSend'), onPressed: _busy ? null : _go,
-                  child: Text(_busy ? 'Mengirim…' : 'Kirim'))),
+                  child: Text(_busy ? 'Mengirim…' : 'Ajukan'))),
             ]),
           ]),
         ),

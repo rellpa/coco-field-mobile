@@ -269,6 +269,7 @@ class SlPageState extends State<SlPage> {
           icon: const Icon(Icons.refresh)),
     ]),
     body: _d == null ? _list() : _form(_d!),
+    bottomNavigationBar: _formFooter(),
   );
 
   Widget _list() {
@@ -511,17 +512,26 @@ class SlPageState extends State<SlPage> {
         ]),
       ])),
 
-      if (!locked) Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 8), child: Row(children: [
+      if (!locked) const SizedBox(height: 24),
+    ]);
+  }
+
+  /// Bar tombol bawah form: nempel di layar, tidak ikut ter-scroll.
+  Widget? _formFooter() {
+    final d = _d;
+    if (d == null || d.state == 'SENT') return null;
+    return SafeArea(child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+      child: Row(children: [
         Expanded(child: OutlinedButton(key: const Key('slSaveDraft'), onPressed: _busy ? null : () async {
           await _save(d);
-          if (mounted) setState(() => _msg = 'Draf tersimpan di HP.');
-        }, child: const Text('Simpan draf'))),
+          if (mounted) setState(() => _msg = 'Draft tersimpan di HP.');
+        }, child: const Text('Simpan draft'))),
         const SizedBox(width: 10),
         Expanded(child: FilledButton(key: const Key('slKirim'), onPressed: _busy ? null : _kirim,
-            child: Text(_busy ? 'Mengirim…' : 'Kirim'))),
-      ])),
-      const SizedBox(height: 24),
-    ]);
+            child: Text(_busy ? 'Mengirim…' : 'Ajukan'))),
+      ]),
+    ));
   }
 
   Widget _pager(SlDraft d, int pages) {
