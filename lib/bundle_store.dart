@@ -16,6 +16,7 @@
 import 'dart:convert';
 
 import 'acquisition_rules.dart' as rules;
+import 'acquisition_rules.dart' show newClientSubmissionId, uuidV4Pattern;
 import 'main.dart' show DraftStore;
 import 'monev.dart' show monevAvail;
 
@@ -303,7 +304,29 @@ List<Map<String, dynamic>> mergeKebunWithBundles(
   ];
 }
 
-/// Apakah id kebun ini id bundel lokal (belum ada di server).
+/// Tanggal kunjungan yang tercatat di bundel (dari Monev pertama), kosong bila belum ada.
+String bundleVisitDate(KebunBundle b) => '${b.sections['_tanggal_monev'] ?? ''}'.trim();
+
+/// Id kiriman (`client_submission_id`) untuk bundel ini.
+///
+/// WAJIB stabil antar percobaan: `submitToServer` memakai id ini sebagai kunci idempoten. Kalau id
+/// dibuat baru setiap kali tombol ditekan, kirim ulang setelah gagal akan membuat pengajuan ganda di
+/// server. Karena itu: pakai `submissionId` kalau sudah ada, kalau belum turunkan UUID v4 yang
+/// disimpan sekali di `sections` — bukan dibuat ulang tiap panggilan.
+String bundleClientId(KebunBundle b) {
+  if (b.submissionId.trim().isNotEmpty) return b.submissionId.trim();
+  final saved = '${b.sections[bundleClientIdKey] ?? ''}'.trim();
+  if (uuidV4Pattern.hasMatch(saved)) return saved;
+  final id = newClientSubmissionId();
+  b.sections[bundleClientIdKey] = id;
+  return id;
+}
+
+/// Kunci penyimpanan `client_submission_id` di dalam `sections`.
+/// Berawalan `_` supaya tidak pernah dianggap nama bagian Monev.
+const bundleClientIdKey = '_client_submission_id';
+
+/// Apakah id ini id bundel lokal (belum ada di server).
 bool isBundleKebunId(String id) => id.startsWith(bundleIdPrefix);
 
 /// Bangun bundel baru dari draft akuisisi yang sedang diisi.

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'app_env.dart';
 import 'app_update.dart' show checkUpdate, updateBaseUrl;
 import 'acquisition_rules.dart';
+import 'bundle_store.dart';
 import 'app_shell.dart';
 import 'calon_petani.dart';
 import 'doc_slots.dart';
@@ -748,6 +749,53 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
 
   bool get _activeSent => _activeIndex != null && widget.submit != null &&
       widget.submit!.isSent(_drafts[_activeIndex!].clientSubmissionId);
+
+  /// Jadikan draft ini bundel kebun baru: kebun + bagian lain diajukan SEKALI.
+  ///
+  /// Bedanya dengan "Ajukan": jalur biasa mengirim akuisisi saja, dan petugas harus menunggu ACC
+  /// sebelum bisa mengisi GAP/Monev. Bundel membiarkan semuanya diisi dulu (bahkan offline), lalu
+  /// dikirim sebagai satu pengajuan.
+  Future<void> _makeBundle() async {
+    final u = widget.user;
+    if (u == null || _saving) return;
+    // Simpan dulu supaya isian terbaru ikut.
+    if (_activeIndex == null || _hasUnsavedChanges) {
+      await _save();
+      if (!mounted || _activeIndex == null || _hasUnsavedChanges) return;
+    }
+    final miss = _missingItems;
+    if (miss.isNotEmpty) {
+      setState(() => _message = 'Belum lengkap: ${miss.join(', ')}');
+      return;
+    }
+    final d = _drafts[_activeIndex!];
+    final cp = d.petaniMode == 'baru' ? _calon.where((c) => c.id == d.calonPetaniId).firstOrNull : null;
+    final now = DateTime.now().toUtc().toIso8601String();
+    // Akuisisi disusun dengan penyusun payload yang SAMA dengan jalur biasa; evidence belum
+    // di-upload (bundel harus bisa dibuat offline), jadi ditandai LOCAL_ONLY seperti perilaku
+    // `_evJson` saat attachment belum ada.
+    final acq = acquisitionPayload(d, cp, const {}, user: u,
+        overlap: overlapJson(polygonOverlaps(d.polygon, _neighbors)));
+    final b = newBundle(
+      localId: '$bundleIdPrefix${newClientSubmissionId()}',
+      acquisition: acq,
+      now: now,
+    );
+    await BundleStore(store: widget.store, userId: u.id).put(b);
+    // Draft akuisisi dihapus: isinya sudah pindah ke bundel, dan draft akuisisi yatim akan
+    // memunculkan dua jalur untuk kebun yang sama.
+    final next = [for (final x in _drafts) if (x.clientSubmissionId != d.clientSubmissionId) x];
+    await widget.store.write(widget.owner, jsonEncode({
+      'drafts': [for (final x in next) x.toJson()], 'savedAt': now,
+    }));
+    if (!mounted) return;
+    setState(() {
+      _drafts = next;
+      _activeIndex = null;
+      _showDraft(next.isEmpty ? AcquisitionDraft() : next.first);
+      _message = 'Bundel dibuat. Lanjut isi GAP/Monev dari Home, lalu Ajukan bundel.';
+    });
+  }
 
   Future<void> _submitDraft() async {
     final svc = widget.submit, user = widget.user;
@@ -1540,10 +1588,22 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
                   const Icon(Icons.chevron_right, size: 18),
                 ]),
               )
-            else
+            else ...[
+              // Bundel kebun baru (doc 140): satu kunjungan, satu ACC. Petugas yang mau lanjut mengisi
+              // GAP/Monev di kunjungan yang sama memakai jalur ini — kebunnya belum ada di server,
+              // jadi tidak bisa diajukan per bagian.
+              if (widget.user != null)
+                TextButton.icon(
+                  key: const Key('makeBundle'),
+                  onPressed: _saving ? null : _makeBundle,
+                  icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                  label: const Text('Jadikan bundel'),
+                ),
+              const SizedBox(width: 8),
               FilledButton(key: const Key('submitDraft'), onPressed: canSubmit ? _submitDraft : null,
-                  style: FilledButton.styleFrom(minimumSize: const Size(160, 48)),
+                  style: FilledButton.styleFrom(minimumSize: const Size(140, 48)),
                   child: const Text('Ajukan')),
+            ],
           ]),
         ]),
       )),

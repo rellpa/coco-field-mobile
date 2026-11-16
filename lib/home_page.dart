@@ -2,7 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'app_env.dart' show appMeta;
 import 'app_shell.dart' show BootstrapGapSource;
+import 'bundle_send.dart';
+import 'bundle_store.dart';
 import 'demo_ui.dart' show DemoPill;
 import 'dop.dart' show DopStore, DopTask, dopActLabel;
 import 'dop_page.dart';
@@ -235,6 +238,10 @@ class _HomePageState extends State<HomePage> {
   List<GapDraft> _gap = [];
   /// Cache task DOP/SL di HP (`dop:<uid>`) — dipakai kartu "Hari ini".
   List<DopTask> _tasks = [];
+  /// Bundel kebun baru (doc 140): kebun yang belum terdaftar, diisi penuh lalu diajukan sekali.
+  List<KebunBundle> _bundles = [];
+  /// localId bundel yang sedang dikirim (tombol ditahan).
+  String _bundleBusy = '';
   bool _loading = true;
   String _loadError = '';
   late final InstallSupport _inst = widget.install ?? InstallSupport.detect();
@@ -271,6 +278,15 @@ class _HomePageState extends State<HomePage> {
       final graw = await widget.store.read('gap:${widget.owner}');
       final u = widget.user;
       final tasks = u == null ? <DopTask>[] : (await DopStore(widget.store, u.id).readTasks()).$1;
+      // Bundel dibaca terpisah: gagal baca bundel tidak boleh menggagalkan daftar lain.
+      var bundles = <KebunBundle>[];
+      if (u != null) {
+        try {
+          bundles = await BundleStore(store: widget.store, userId: u.id).load();
+        } catch (_) {
+          bundles = <KebunBundle>[];
+        }
+      }
       var acq = <AcquisitionDraft>[];
       if (raw != null && raw.isNotEmpty) {
         final j = jsonDecode(raw);
@@ -288,6 +304,7 @@ class _HomePageState extends State<HomePage> {
         _acq = acq;
         _gap = decodeGapDrafts(graw);
         _tasks = tasks;
+        _bundles = bundles;
       });
     } catch (_) {
       if (mounted) setState(() => _loadError = 'Daftar pengajuan di HP tidak bisa dibaca.');
@@ -339,6 +356,13 @@ class _HomePageState extends State<HomePage> {
     if (mounted) _load();
   }
 
+  /// Daftar kebun efektif = baris server (bootstrap) + bundel lokal.
+  ///
+  /// Penting: bundel bisa dibuat SETELAH sync terakhir, jadi `widget.data.kebun` belum memuatnya.
+  /// Menggabungkan di sini membuat kebun bundel langsung bisa dipilih tanpa menunggu sync berikutnya.
+  List<Map<String, dynamic>> _kebunRows() =>
+      mergeKebunWithBundles(widget.data?.kebun ?? const [], _bundles);
+
   Future<void> _openGap({String? id, String? kebunId}) async {
     final b = widget.data;
     await Navigator.push(
@@ -350,11 +374,16 @@ class _HomePageState extends State<HomePage> {
                 owner: widget.owner,
                 store: widget.store,
                 packages: BootstrapGapSource(b.gapPackage),
-                kebun: gapKebunFrom(b),
+                kebun: [for (final k in _kebunRows())
+                  GapKebunContext(id: '${k['id']}', label: '${k['label']}', stream: '${k['stream']}',
+                      devFinal: k['devFinal'] == true, contDone: k['contDone'] == true,
+                      hint: '${k['stream']}'.isEmpty ? '' : '${k['stream']}'[0] + '${k['stream']}'.substring(1).toLowerCase())],
                 submit: widget.submit,
                 user: widget.user,
                 openId: id,
                 kebunId: kebunId,
+                userId: widget.user?.id,
+                onBundleAbsorbed: (_) => _load(),
               ),
       ),
     );
@@ -740,6 +769,105 @@ class _HomePageState extends State<HomePage> {
       );
 
   /// 4 menu kerja dalam grid 2×2 di dalam section MODUL.
+  /// Bundel kebun baru (doc 140): satu kunjungan, satu ACC.
+  ///
+  /// Ditampilkan terpisah dari daftar pengajuan karena statusnya berbeda: bundel belum tentu
+  /// terkirim, dan yang bisa diajukan hanya bundel berstatus LOKAL / DITOLAK.
+  Widget _bundlesCard() => _section(
+        'BUNDEL KEBUN BARU',
+        Icons.inventory_2_outlined,
+        key: const Key('bundleList'),
+        trailing: Text('${_bundles.length} bundel',
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: KC.green)),
+        children: [
+          for (final b in _bundles)
+            InkWell(
+              key: Key('bundle-${b.localId}'),
+              onTap: () => _openBundle(b),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                        [bundleCode(b.status), if (b.petaniNama.isNotEmpty) b.petaniNama,
+                          if (b.kampungNama.isNotEmpty) b.kampungNama].join(' · '),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
+                      ),
+                      Text(
+                        [bundleStreamCode(b.tahunTanam), if (bundleFilledSections(b).isNotEmpty)
+                          '${bundleFilledSections(b).length} bagian'].join(' · '),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, color: KC.muted),
+                      ),
+                    ]),
+                  ),
+                  if (bundleSubmitBlocker(b) == null)
+                    TextButton(
+                      key: Key('bundleSubmit-${b.localId}'),
+                      onPressed: _bundleBusy == b.localId ? null : () => _submitBundle(b),
+                      child: _bundleBusy == b.localId
+                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Text('Ajukan'),
+                    )
+                  else
+                    const Icon(Icons.schedule, size: 18, color: KC.muted),
+                ]),
+              ),
+            ),
+        ],
+      );
+
+  /// Buka kebun bundel: langsung ke Monev (di situ semua bagian dikumpulkan per kunjungan).
+  Future<void> _openBundle(KebunBundle b) async {
+    final u = widget.user;
+    if (u == null) return;
+    await _openMonev(kebunId: b.localId);
+  }
+
+  /// Ajukan satu bundel: SATU kiriman kind BUNDLE (bukan per bagian).
+  Future<void> _submitBundle(KebunBundle b) async {
+    final u = widget.user, svc = widget.submit;
+    if (u == null || svc == null) return;
+    final filled = bundleFilledSections(b);
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Ajukan bundel ke server?'),
+      content: Text('${b.petaniNama} · ${b.kampungNama}\n'
+          '${filled.isEmpty ? 'Hanya akuisisi' : '${filled.length} bagian: ${filled.join(', ')}'}\n\n'
+          'Bundel diajukan sebagai SATU pengajuan. Setelah di-ACC, kebun + semua bagiannya masuk sekaligus.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+        TextButton(key: const Key('bundleConfirmSubmit'), onPressed: () => Navigator.pop(c, true),
+            child: const Text('Ajukan')),
+      ],
+    ));
+    if (ok != true || !mounted) return;
+    setState(() => _bundleBusy = b.localId);
+    try {
+      final cid = bundleClientId(b);
+      await svc.submit(id: cid, kind: 'BUNDLE',
+          payload: bundlePayload(b, clientSubmissionId: cid, userId: u.id,
+              username: u.username, app: appMeta()),
+          capturedAt: DateTime.now().toUtc().toIso8601String());
+      bundleMarkSubmitted(b, cid, now: DateTime.now().toUtc().toIso8601String());
+      await BundleStore(store: widget.store, userId: u.id).put(b);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Bundel terkirim · menunggu ACC')));
+      }
+    } on ApiException catch (e) {
+      // Gagal kirim: bundel TIDAK diubah, tetap LOKAL supaya bisa dicoba lagi.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+            e is ApiOffline ? 'Belum terkirim: ${e.message}. Bundel aman di HP.' : 'Belum terkirim: ${e.message}')));
+      }
+    } finally {
+      if (mounted) setState(() => _bundleBusy = '');
+      await _load();
+    }
+  }
+
   Widget _actions() => _section(
     'MODUL',
     Icons.widgets_outlined,
@@ -808,7 +936,8 @@ class _HomePageState extends State<HomePage> {
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevPage(
       store: widget.store, user: u, api: widget.api, submit: widget.submit, gap: pkg,
-      kebun: monevKebunFrom(b?.kebun ?? const []), task: task, kebunId: kebunId,
+      kebun: monevKebunFrom(_kebunRows()), task: task, kebunId: kebunId,
+      userId: u.id, onBundleAbsorbed: (_) => _load(),
     )));
     if (mounted) _load();
   }
@@ -1152,6 +1281,7 @@ class _HomePageState extends State<HomePage> {
         if (widget.user != null && widget.data == null && !widget.syncing)
           _alert('Data kerja belum terunduh', 'Ketuk tombol perbarui di kanan atas saat ada sinyal.', bad: false),
         if (widget.offlineMap != null) _mapStatus(widget.offlineMap!),
+        if (_bundles.isNotEmpty) _bundlesCard(),
         _actions(),
         if (_loading)
           const Padding(

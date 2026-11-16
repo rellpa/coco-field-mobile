@@ -8,6 +8,8 @@ import 'gap_view.dart';
 import 'kebun_pick.dart';
 import 'kebun_geo.dart';
 import 'main.dart' show DraftStore;
+import 'bundle_send.dart';
+import 'bundle_store.dart';
 import 'monev.dart';
 import 'monev_dev.dart';
 import 'monev_dev_page.dart';
@@ -24,9 +26,13 @@ class MonevPage extends StatefulWidget {
   const MonevPage({super.key, required this.store, required this.user, required this.kebun, this.gap, this.api,
       this.submit, this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_monev'), this.now, this.location = const GeolocatorSource(),
-      this.mapTiles = true, this.task, this.kebunId});
+      this.mapTiles = true, this.task, this.kebunId, this.userId, this.onBundleAbsorbed});
   /// Dari Peta kebun: buka kunjungan hari ini untuk kebun ini (draft yang sama dibuka lagi).
   final String? kebunId;
+  /// Bundel kebun baru: kalau kebunnya `bd-…`, bagian diserap ke bundel, bukan dikirim ke server.
+  final int? userId;
+  /// Dipanggil setelah satu bagian diserap ke bundel.
+  final void Function(String localId)? onBundleAbsorbed;
   /// GPS untuk titik lubang tanam (tes: palsu) dan tile peta (tes: mati).
   final LocationSource location;
   final bool mapTiles;
@@ -138,7 +144,14 @@ class _MonevPageState extends State<MonevPage> {
   }
 
   /// Kirim satu draft. null = diterima; pesan = ditolak server. Offline/401 dilempar.
+  ///
+  /// Kebun bundel (belum ada di server) tidak dikirim: bagiannya diserap ke bundel dan ikut
+  /// terkirim saat "Ajukan bundel" (doc 140).
   Future<String?> _send(MonevDraft d) async {
+    if (isBundleKebunId(d.kebunId)) {
+      final err = await _absorbToBundle(d);
+      return err; // null = masuk bundel
+    }
     final svc = widget.submit;
     if (svc == null) throw const ApiOffline('Belum login');
     try {
@@ -153,6 +166,22 @@ class _MonevPageState extends State<MonevPage> {
     } on ApiException catch (e) {
       return e.message;
     }
+  }
+
+  /// Serap bagian Monev ke bundel kebun baru. null = berhasil.
+  Future<String?> _absorbToBundle(MonevDraft d) async {
+    final uid = widget.userId;
+    if (uid == null) return 'Belum login';
+    final bs = BundleStore(store: widget.store, userId: uid);
+    final b = await bs.get(d.kebunId);
+    if (b == null) return 'Bundel kebun ini tidak ditemukan di HP';
+    // Evidence bundel di-upload saat Ajukan bundel (butuh jaringan); di sini cukup tanpa attachment
+    // supaya tetap jalan offline — tujuan fiturnya justru mencatat saat tidak ada sinyal.
+    final payload = d.payload(const {}, userId: uid, username: widget.user.username);
+    bundleAbsorbMonev(b, payload, now: DateTime.now().toUtc().toIso8601String());
+    await bs.put(b);
+    widget.onBundleAbsorbed?.call(b.localId);
+    return null;
   }
 
   Future<void> _flush() async {

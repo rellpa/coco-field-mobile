@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'bundle_send.dart';
+import 'bundle_store.dart';
 import 'doc_slots.dart';
 import 'evidence.dart';
 import 'form_kit.dart' show EmptyState, FieldLabel, FormCard, KDateField, noKebunText;
@@ -48,9 +50,13 @@ class GapPage extends StatefulWidget {
       this.packages = const AssetGapPackageSource(), this.kebun = fixtureGapKebun, this.today,
       this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_gap'), this.submit, this.user, this.openId,
-      this.location, this.kebunId});
+      this.location, this.kebunId, this.userId, this.onBundleAbsorbed});
   /// Dari Peta kebun: buka draft GAP kebun ini yang belum diajukan, atau buat baru.
   final String? kebunId;
+  /// Bundel kebun baru: kalau kebunnya `bd-…`, GAP diserap ke bundel, bukan dikirim ke server.
+  final int? userId;
+  /// Dipanggil setelah satu bagian diserap ke bundel (supaya bundel disimpan + layar menyegarkan).
+  final void Function(String localId)? onBundleAbsorbed;
   /// GPS untuk cek lokasi vs batas kebun saat simpan (hanya akun login).
   final LocationSource? location;
   /// Dari beranda: langsung buka draft GAP dengan id ini.
@@ -193,6 +199,12 @@ class _GapPageState extends State<GapPage> {
       setState(() => _message = 'Belum bisa diajukan: ${miss.join(', ')}');
       return;
     }
+    // Kebun bundel belum ada di server: `kebun_id`-nya akan ditolak. GAP diserap ke bundel dulu
+    // dan ikut terkirim saat "Ajukan bundel" (doc 140).
+    if (isBundleKebunId(d.kebunId)) {
+      await _absorbToBundle(d, pkg);
+      return;
+    }
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Ajukan GAP ke server?'),
       content: Text('${d.kebunLabel} · ${d.answers.length} jawaban · ${d.evidence.length} evidence.\n'
@@ -216,6 +228,57 @@ class _GapPageState extends State<GapPage> {
             ? 'Belum terkirim: ${e.message}. Draft aman, coba lagi saat ada sinyal.'
             : 'Belum terkirim: ${e.message}');
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Serap GAP ke bundel kebun baru (kebun belum ada di server).
+  Future<void> _absorbToBundle(GapDraft d, GapPackage pkg) async {
+    final uid = widget.userId;
+    if (uid == null) {
+      setState(() => _message = 'Belum login');
+      return;
+    }
+    setState(() { _busy = true; _message = 'Menyimpan ke bundel…'; });
+    try {
+      final bs = BundleStore(store: widget.store, userId: uid);
+      final b = await bs.get(d.kebunId);
+      if (b == null) {
+        setState(() { _message = 'Bundel kebun ini tidak ditemukan di HP'; _busy = false; });
+        return;
+      }
+      bundleAbsorbGap(b, {
+        'kind': 'GAP',
+        'client_submission_id': d.id,
+        'kebun_id': d.kebunId,
+        'kebun_label': d.kebunLabel,
+        'scope_code': d.scope,
+        'formula_version': d.packageVersion,
+        'config_id': d.configId,
+        'assessment_date': d.date,
+        'notes': d.notes,
+        'geo_check': ?d.geo,
+        'answers': [for (final e in d.answers.entries) {'parameter_id': e.key, 'rubric_id': e.value}],
+      }, now: DateTime.now().toUtc().toIso8601String());
+      await bs.put(b);
+      // Draft GAP yang sudah diserap tidak perlu dikirim lagi: tandai seperti terkirim supaya
+      // tidak muncul sebagai draft menggantung.
+      widget.onBundleAbsorbed?.call(b.localId);
+      // Draft GAP dihapus dari daftar draft: isinya sudah pindah ke bundel, dan draft GAP yatim
+      // tidak bisa diajukan sendiri (kebunnya belum ada di server).
+      final next = [for (final x in _drafts) if (x.id != d.id) x];
+      await widget.store.write(_key, encodeGapDrafts(next));
+      if (mounted) {
+        setState(() {
+          _drafts = next;
+          _active = null;
+          _savedJson = '';
+          _message = 'Assessment GAP masuk bundel · ikut terkirim saat Ajukan bundel';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _message = 'Gagal menyimpan ke bundel: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
