@@ -1,0 +1,284 @@
+// Bundel kebun baru (doc 140): satu kunjungan ke kebun yang BELUM punya baris `kebun` di server
+// dicatat sebagai satu kesatuan lokal, lalu diajukan sekali sebagai satu `mobile_submission`
+// kind `BUNDLE` dan di-ACC sekali.
+//
+// Kenapa lapisan ini ada: `fetchKebun` (session.dart) hanya membaca tabel `kebun` dari server,
+// sedangkan baris kebun baru lahir setelah ACC + promosi (rv1_promote.js). Akibatnya petugas yang
+// baru selesai mengisi akuisisi kembali ke daftar kosong dan tidak bisa mengisi GAP/Monev.
+//
+// Modul ini SENGAJA tidak menyentuh jaringan dan tidak menyentuh server:
+//   - hanya menyimpan bundel di perangkat pembuatnya (keputusan owner: "lokalan aja"),
+//   - hanya menggabungkan bundel ke daftar kebun yang sudah ada.
+// Kiriman ke server dikerjakan di lapisan lain (langkah 3 dok 140).
+//
+// Stream kebun bisa dihitung sebelum kebun lahir karena deriveStream (acquisition_rules.dart)
+// adalah fungsi murni dari tahun tanam — sama dengan deriveStream server (rv1_promote.js:112).
+import 'dart:convert';
+
+import 'acquisition_rules.dart' show deriveStream, parseTanam, StreamCandidate;
+import 'main.dart' show DraftStore;
+
+/// Status bundel. `LOKAL` = masih di perangkat, belum diajukan.
+enum BundleStatus { lokal, menungguAcc, ditolak }
+
+const _statusCode = {
+  BundleStatus.lokal: 'LOKAL',
+  BundleStatus.menungguAcc: 'MENUNGGU_ACC',
+  BundleStatus.ditolak: 'DITOLAK',
+};
+
+const _codeStatus = {
+  'LOKAL': BundleStatus.lokal,
+  'MENUNGGU_ACC': BundleStatus.menungguAcc,
+  'DITOLAK': BundleStatus.ditolak,
+};
+
+/// Label yang tampil di daftar pilih kebun (doc 140 §6.2).
+const _statusLabel = {
+  BundleStatus.lokal: 'BUNDEL · belum diajukan',
+  BundleStatus.menungguAcc: 'MENUNGGU ACC',
+  BundleStatus.ditolak: 'DITOLAK · perbaiki',
+};
+
+/// Kata pertama label = kode yang ditampilkan tebal di pemilih kebun.
+String bundleCode(BundleStatus s) => _statusLabel[s]!;
+
+/// Satu bundel = satu kunjungan ke kebun yang belum terdaftar.
+class KebunBundle {
+  KebunBundle({
+    required this.localId,
+    this.status = BundleStatus.lokal,
+    this.submissionId = '',
+    required this.createdAt,
+    required this.acquisition,
+    Map<String, dynamic>? sections,
+    this.updatedAt = '',
+  }) : sections = sections ?? <String, dynamic>{};
+
+  /// Id lokal yang tetap sejak bundel dibuat (dipakai sebagai id kebun di HP).
+  /// Selalu berawalan `bd-` supaya tidak pernah bentrok dengan id kebun server (uuid).
+  final String localId;
+  BundleStatus status;
+  /// Id `mobile_submission` setelah diajukan (kosong selama masih LOKAL).
+  String submissionId;
+  final String createdAt;
+  String updatedAt;
+
+  /// Payload akuisisi apa adanya (bentuk yang sudah diterima rv1_promote.js).
+  Map<String, dynamic> acquisition;
+
+  /// Bagian lain yang dicatat saat kunjungan: `gap`, `req`, `yield`, `util`, `dmp`, `lp`, `lt`, `vt`.
+  /// Bentuknya identik dengan yang dibaca p1c_monev.js, jadi tidak ada penerjemahan.
+  final Map<String, dynamic> sections;
+
+  bool get isLocal => localId.startsWith(bundleIdPrefix);
+
+  /// Tahun tanam dari payload akuisisi, mis. `2026` atau `2026-03-14`.
+  String get tahunTanam {
+    final k = acquisition['kebun'];
+    if (k is Map) return '${k['tahun_tanam'] ?? ''}'.trim();
+    return '';
+  }
+
+  /// Nama petani untuk baris kedua daftar (payload akuisisi: SIDX atau calon baru).
+  String get petaniNama {
+    final p = acquisition['petani'];
+    if (p is! Map) return '';
+    return '${p['nama'] ?? ''}'.trim();
+  }
+
+  String get kampungNama {
+    final k = acquisition['kebun'];
+    if (k is! Map) return '';
+    return '${k['kampung'] ?? ''}'.trim();
+  }
+
+  bool get punyaIsi => acquisition.isNotEmpty || sections.isNotEmpty;
+
+  /// Nama bagian yang sudah terisi (dipakai untuk ringkasan UI).
+  List<String> get filledSections => [
+        for (final e in sections.entries)
+          if (_notEmpty(e.value)) e.key,
+      ];
+
+  static bool _notEmpty(Object? v) {
+    if (v == null) return false;
+    if (v is Map) return v.isNotEmpty;
+    if (v is List) return v.isNotEmpty;
+    if (v is String) return v.trim().isNotEmpty;
+    return true;
+  }
+
+  /// Stream kebun hasil turunan tahun tanam — dipakai untuk AVAIL bagian Monev & scope GAP.
+  /// Sama dengan server (rv1_promote.js deriveStream), jadi bundel divalidasi terhadap stream
+  /// yang sama seperti nanti setelah kebun lahir.
+  StreamCandidate stream({DateTime? today}) => bundleStreamOf(tahunTanam, today: today);
+
+  Map<String, dynamic> toJson() => {
+        'version': 1,
+        'localId': localId,
+        'status': _statusCode[status],
+        'submissionId': submissionId,
+        'createdAt': createdAt,
+        'updatedAt': updatedAt,
+        'acquisition': acquisition,
+        'sections': sections,
+      };
+
+  static KebunBundle? fromJson(Object? j) {
+    if (j is! Map || j['version'] != 1) return null;
+    final id = '${j['localId'] ?? ''}';
+    if (!id.startsWith(bundleIdPrefix)) return null;
+    Map<String, dynamic> m(Object? v) => v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
+    return KebunBundle(
+      localId: id,
+      status: _codeStatus['${j['status']}'] ?? BundleStatus.lokal,
+      submissionId: '${j['submissionId'] ?? ''}',
+      createdAt: '${j['createdAt'] ?? ''}',
+      updatedAt: '${j['updatedAt'] ?? ''}',
+      acquisition: m(j['acquisition']),
+      sections: m(j['sections']),
+    );
+  }
+}
+
+const bundleIdPrefix = 'bd-';
+
+/// Stream dari teks tahun tanam. Kosong/keliru → `unknown` (perilaku server: `UNKNOWN`).
+StreamCandidate bundleStreamOf(String tahunTanam, {DateTime? today}) {
+  if (tahunTanam.trim().isEmpty) return StreamCandidate.unknown;
+  final t = parseTanam(tahunTanam);
+  if (!t.ok || !t.filled) return StreamCandidate.unknown; // kosong/keliru = UNKNOWN, sama dengan server
+  return deriveStream(t, today: today);
+}
+
+/// Kode stream untuk daftar kebun & AVAIL Monev (`DEVELOPMENT`, `PRESERVATION`, ...).
+String bundleStreamCode(String tahunTanam, {DateTime? today}) =>
+    bundleStreamOf(tahunTanam, today: today).name.toUpperCase();
+
+/// Simpanan bundel per user di perangkat (kunci `bundle:<userId>`), pola sama dengan
+/// `bootstrap:<userId>` dan draft lain: satu entri JSON utuh, ditulis lewat [DraftStore].
+class BundleStore {
+  BundleStore({required this.store, required this.userId});
+  final DraftStore store;
+  final int userId;
+
+  String get _key => 'bundle:$userId';
+
+  Future<List<KebunBundle>> load() async {
+    String? raw;
+    try {
+      raw = await store.read(_key);
+    } catch (_) {
+      return <KebunBundle>[];
+    }
+    if (raw == null || raw.trim().isEmpty) return <KebunBundle>[];
+    Object? j;
+    try {
+      j = jsonDecode(raw);
+    } on FormatException {
+      return <KebunBundle>[]; // data rusak jangan mematikan daftar kebun
+    }
+    if (j is! List) return <KebunBundle>[];
+    return [for (final x in j) ?KebunBundle.fromJson(x)];
+  }
+
+  Future<void> save(List<KebunBundle> all) =>
+      store.write(_key, jsonEncode([for (final b in all) b.toJson()]));
+
+  /// Tambah atau ganti bundel dengan `localId` yang sama.
+  Future<List<KebunBundle>> put(KebunBundle b) async {
+    final all = await load();
+    final i = all.indexWhere((x) => x.localId == b.localId);
+    if (i < 0) {
+      all.add(b);
+    } else {
+      all[i] = b;
+    }
+    await save(all);
+    return all;
+  }
+
+  Future<List<KebunBundle>> remove(String localId) async {
+    final all = await load()..removeWhere((x) => x.localId == localId);
+    await save(all);
+    return all;
+  }
+
+  Future<KebunBundle?> get(String localId) async {
+    for (final b in await load()) {
+      if (b.localId == localId) return b;
+    }
+    return null;
+  }
+}
+
+/// Satu baris daftar kebun untuk bundel — bentuknya SAMA dengan entri `kebun` hasil
+/// `fetchKebun` (session.dart), supaya semua pemakai daftar tidak perlu tahu soal bundel.
+Map<String, dynamic> bundleKebunRow(KebunBundle b, {DateTime? today}) {
+  final petani = b.petaniNama;
+  final kampung = b.kampungNama;
+  final code = bundleCode(b.status);
+  final stream = bundleStreamCode(b.tahunTanam, today: today);
+  return {
+    'id': b.localId,
+    'label': [code, if (petani.isNotEmpty) petani, if (kampung.isNotEmpty) kampung].join(' · '),
+    'stream': stream,
+    'streamCurrent': stream,
+    'devFinal': false,
+    'contDone': false,
+    // Penanda khusus bundel; pemakai lama boleh mengabaikannya.
+    'bundle': true,
+    'bundleStatus': b.status.name,
+    'bundleSubmissionId': b.submissionId,
+  };
+}
+
+/// Gabungkan bundel ke daftar kebun server.
+///
+/// Aturan (doc 140 §6.2):
+///  - bundel tampil PALING ATAS, urut yang terbaru dulu;
+///  - daftar server tidak diubah sama sekali (urutan & isinya tetap);
+///  - tidak ada bundel → hasilnya persis daftar server (perilaku lama tidak berubah).
+List<Map<String, dynamic>> mergeKebunWithBundles(
+  List<Map<String, dynamic>> serverKebun,
+  List<KebunBundle> bundles, {
+  DateTime? today,
+}) {
+  if (bundles.isEmpty) return List<Map<String, dynamic>>.of(serverKebun);
+  // Yang belum di-ACC dulu (paling perlu perhatian), lalu yang terbaru.
+  final order = {
+    BundleStatus.ditolak: 0,
+    BundleStatus.lokal: 1,
+    BundleStatus.menungguAcc: 2,
+  };
+  final sorted = [...bundles]
+    ..sort((a, b) {
+      final c = (order[a.status] ?? 9).compareTo(order[b.status] ?? 9);
+      return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
+    });
+  return [
+    for (final b in sorted) bundleKebunRow(b, today: today),
+    ...serverKebun,
+  ];
+}
+
+/// Apakah id kebun ini id bundel lokal (belum ada di server).
+bool isBundleKebunId(String id) => id.startsWith(bundleIdPrefix);
+
+/// Bangun bundel baru dari draft akuisisi yang sedang diisi.
+KebunBundle newBundle({
+  required String localId,
+  required Map<String, dynamic> acquisition,
+  required String now,
+  Map<String, dynamic>? sections,
+}) {
+  assert(localId.startsWith(bundleIdPrefix), 'localId bundel harus berawalan $bundleIdPrefix');
+  return KebunBundle(
+    localId: localId,
+    createdAt: now,
+    updatedAt: now,
+    acquisition: acquisition,
+    sections: sections,
+  );
+}

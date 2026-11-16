@@ -8,6 +8,7 @@ import 'gap.dart';
 import 'lookups.dart';
 import 'main.dart' show AcquisitionDraft, DraftStore;
 import 'app_env.dart';
+import 'bundle_store.dart';
 import 'server.dart';
 
 /// Data kerja yang diunduh setelah login (doc 102 §offline: hanya lookup yang
@@ -69,7 +70,12 @@ Future<Map<String, dynamic>?> fetchGapPackage(NocoApi api) async {
 /// Semua kebun + riwayat GAP ringkas untuk auto-scope (B9 loadGapCtx).
 /// Owner 2026-11-10: di HP tidak dibatasi kampung akun (dulu filter kampungId) — FF bebas
 /// memilih kebun mana pun, verifikasi oleh coordinator. Kebun kampung akun tetap diurutkan duluan.
-Future<List<Map<String, dynamic>>> fetchKebun(NocoApi api, String kampungId) async {
+///
+/// Owner 2026-11-16 (doc 140): kebun yang BELUM terdaftar di server ikut ditampilkan sebagai
+/// bundel lokal (id `bd-…`, paling atas), supaya petugas bisa langsung mengisi GAP/Monev di
+/// kunjungan yang sama tanpa menunggu ACC. Tanpa bundel, hasilnya persis seperti sebelumnya.
+Future<List<Map<String, dynamic>>> fetchKebun(NocoApi api, String kampungId,
+    {List<KebunBundle> bundles = const [], DateTime? today}) async {
   final kb = await api.listAll('kebun',
       fields: ['id', 'kode_kebun', 'kebun_label', 'stream_source', 'kampungId'],
       appends: ['petani', 'kampung', 'stream_current', 'stream_override'], maxRows: 5000);
@@ -78,6 +84,13 @@ Future<List<Map<String, dynamic>>> fetchKebun(NocoApi api, String kampungId) asy
     final mb = b['kampungId'] == kampungId && kampungId.isNotEmpty ? 0 : 1;
     return ma != mb ? ma - mb : '${a['kode_kebun'] ?? ''}'.compareTo('${b['kode_kebun'] ?? ''}');
   });
+  final server = await _kebunRowsWithGap(api, kb);
+  return mergeKebunWithBundles(server, bundles, today: today);
+}
+
+/// Baris daftar kebun dari baris server + ringkasan riwayat GAP.
+Future<List<Map<String, dynamic>>> _kebunRowsWithGap(
+    NocoApi api, List<Map<String, dynamic>> kb) async {
   if (kb.isEmpty) return [];
   final ids = [for (final k in kb) k['id']];
   // Dipecah per 40 id: WAF menolak URL filter $in yang panjang (403, terbaca "Tidak ada akses").
@@ -105,7 +118,7 @@ Future<List<Map<String, dynamic>>> fetchKebun(NocoApi api, String kampungId) asy
   ];
 }
 
-Future<BootstrapData> fetchBootstrap(NocoApi api, SessionUser user, {DateTime? now}) async {
+Future<BootstrapData> fetchBootstrap(NocoApi api, SessionUser user, {DateTime? now, List<KebunBundle> bundles = const []}) async {
   final kampung = await api.listAll('kampung', fields: ['id', 'name', 'code', 'kecamatan'], maxRows: 2000);
   final jenis = await api.listAll('master_jenis_lahan',
       fields: ['id', 'jenis_lahan_code', 'jenis_lahan_label', 'is_active', 'sort_order'], sort: ['sort_order']);
@@ -115,7 +128,9 @@ Future<BootstrapData> fetchBootstrap(NocoApi api, SessionUser user, {DateTime? n
   return BootstrapData(
     userId: user.id, fetchedAt: (now ?? DateTime.now()).toIso8601String(),
     kampung: kampung, jenisLahan: [for (final j in jenis) if (j['is_active'] != false) j],
-    petani: petani, kebun: await fetchKebun(api, user.kampungId), gapPackage: await fetchGapPackage(api),
+    petani: petani,
+    kebun: await fetchKebun(api, user.kampungId, bundles: bundles, today: now),
+    gapPackage: await fetchGapPackage(api),
   );
 }
 

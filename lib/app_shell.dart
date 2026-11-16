@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'app_env.dart';
+import 'bundle_store.dart';
 import 'app_update.dart';
 import 'demo_ui.dart';
 import 'dop.dart';
@@ -151,7 +152,15 @@ class _AppShellState extends State<AppShell> {
     setState(() { _syncing = true; _error = ''; });
     BootstrapData? fresh;
     try {
-      final b = await fetchBootstrap(_api, s.user);
+      // Bundel kebun baru (doc 140 §6.2): kebun yang belum terdaftar di server tetap tampil di
+      // daftar pilih kebun. Gagal baca bundel tidak boleh menggagalkan unduhan data server.
+      var bundles = const <KebunBundle>[];
+      try {
+        bundles = await BundleStore(store: widget.store, userId: s.user.id).load();
+      } catch (_) {
+        // pakai daftar kosong: perilaku lama (tanpa bundel)
+      }
+      final b = await fetchBootstrap(_api, s.user, bundles: bundles);
       await widget.store.write('bootstrap:${s.user.id}', jsonEncode(b.toJson()));
       if (mounted) setState(() => _data = b);
       fresh = b;
