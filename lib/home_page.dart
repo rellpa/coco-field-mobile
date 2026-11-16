@@ -878,9 +878,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// Ajukan satu bundel: SATU kiriman kind BUNDLE (bukan per bagian).
-  Future<void> _submitBundle(KebunBundle b) async {
+  /// Ajukan satu bundle. Mengembalikan pesan kesalahan bila gagal, `null` bila berhasil.
+  ///
+  /// Pesan dikembalikan (bukan hanya snackbar) supaya hub kunjungan bisa menampilkannya di layar.
+  /// Dulu kegagalan hanya muncul sebagai snackbar di Home, sehingga mengajukan dari hub tampak
+  /// "loading terus" tanpa penjelasan apa pun.
+  Future<String?> _submitBundle(KebunBundle b) async {
     final u = widget.user, svc = widget.submit;
-    if (u == null || svc == null) return;
+    if (u == null || svc == null) return 'Belum login';
     final filled = bundleFilledSections(b);
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Ajukan bundle ke server?'),
@@ -893,7 +898,7 @@ class _HomePageState extends State<HomePage> {
             child: const Text('Ajukan')),
       ],
     ));
-    if (ok != true || !mounted) return;
+    if (ok != true || !mounted) return null; // dibatalkan user, bukan kegagalan
     setState(() => _bundleBusy = b.localId);
     try {
       final cid = bundleClientId(b);
@@ -907,12 +912,16 @@ class _HomePageState extends State<HomePage> {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Bundle terkirim · menunggu ACC')));
       }
+      return null;
     } on ApiException catch (e) {
-      // Gagal kirim: bundel TIDAK diubah, tetap LOKAL supaya bisa dicoba lagi.
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
-            e is ApiOffline ? 'Belum terkirim: ${e.message}. Bundle aman di HP.' : 'Belum terkirim: ${e.message}')));
-      }
+      // Gagal kirim: bundle TIDAK diubah, tetap LOKAL supaya bisa dicoba lagi.
+      final msg = e is ApiOffline
+          ? 'Belum terkirim: ${e.message}. Bundle aman di HP, coba lagi saat ada sinyal.'
+          : 'Belum terkirim: ${e.message}';
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      return msg;
+    } catch (e) {
+      return 'Belum terkirim: $e';
     } finally {
       if (mounted) setState(() => _bundleBusy = '');
       await _load();

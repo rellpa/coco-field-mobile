@@ -74,8 +74,9 @@ class BundleHubPage extends StatefulWidget {
   final Future<void> Function(String sectionKey) onFill;
   /// Ajukan bundle. Menerima isi bundle TERBARU (bukan yang ditangkap saat hub dibuka): kalau
   /// petugas baru mengisi bagian lalu langsung menekan Ajukan, bagian itu harus ikut terkirim.
-  /// `null` = belum bisa (mis. belum login).
-  final Future<void> Function(KebunBundle bundle)? onSubmit;
+  /// Mengembalikan pesan kegagalan (ditampilkan di layar), atau `null` bila berhasil.
+  /// `null` untuk fungsi ini = belum bisa mengajukan (mis. belum login).
+  final Future<String?> Function(KebunBundle bundle)? onSubmit;
   /// Ambil isi bundle terbaru dari simpanan HP.
   final Future<KebunBundle?> Function()? reload;
   final DateTime? today;
@@ -86,6 +87,11 @@ class BundleHubPage extends StatefulWidget {
 
 class _BundleHubPageState extends State<BundleHubPage> {
   late KebunBundle _b;
+  /// Sedang mengajukan: tombol mati + spinner, supaya tidak terlihat "tidak terjadi apa-apa".
+  bool _sending = false;
+  /// Pesan gagal kirim. Ditampilkan di layar — bukan hanya snackbar — karena kegagalan pengajuan
+  /// harus terbaca jelas dan tidak boleh hilang saat layar berpindah.
+  String _sendError = '';
 
   @override
   void initState() {
@@ -106,6 +112,27 @@ class _BundleHubPageState extends State<BundleHubPage> {
   Future<void> _fill(String key) async {
     await widget.onFill(key);
     await _refresh();
+  }
+
+  /// Ajukan bundle lewat pemanggil, lalu tampilkan hasilnya di layar.
+  ///
+  /// Dulu hub hanya `await widget.onSubmit(...)` tanpa status sibuk dan tanpa menangkap error:
+  /// kalau server menolak (mis. `kind` belum diizinkan), layar tampak "loading terus" karena tidak
+  /// ada satu pun perubahan yang terlihat. Sekarang: spinner + tombol mati selama kirim, dan pesan
+  /// penolakan ditulis di layar.
+  Future<void> _send() async {
+    final onSubmit = widget.onSubmit;
+    if (onSubmit == null || _sending) return;
+    setState(() { _sending = true; _sendError = ''; });
+    try {
+      final err = await onSubmit(_b);
+      if (mounted && err != null && err.isNotEmpty) setState(() => _sendError = err);
+    } catch (e) {
+      if (mounted) setState(() => _sendError = 'Belum terkirim: $e');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+      await _refresh();
+    }
   }
 
   @override
@@ -206,14 +233,21 @@ class _BundleHubPageState extends State<BundleHubPage> {
         Padding(padding: const EdgeInsets.only(bottom: 8),
             child: Text(blocker, key: const Key('hubBlocker'),
                 style: const TextStyle(fontSize: 12, color: KC.warn))),
+      if (_sendError.isNotEmpty)
+        Padding(padding: const EdgeInsets.only(bottom: 8),
+            child: Text(_sendError, key: const Key('hubSendError'),
+                style: const TextStyle(fontSize: 12, color: KC.error))),
       FilledButton.icon(
         key: const Key('hubSubmit'),
-        onPressed: blocker != null || widget.onSubmit == null
-            ? null
-            : () async { await widget.onSubmit!(bundle); await _refresh(); },
+        onPressed: blocker != null || widget.onSubmit == null || _sending ? null : _send,
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-        icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-        label: Text(filled.isEmpty ? 'Ajukan bundle (akuisisi saja)' : 'Ajukan bundle · ${filled.length} bagian'),
+        icon: _sending
+            ? const SizedBox(width: 16, height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+            : const Icon(Icons.cloud_upload_outlined, size: 18),
+        label: Text(_sending
+            ? 'Mengirim…'
+            : filled.isEmpty ? 'Ajukan bundle (akuisisi saja)' : 'Ajukan bundle · ${filled.length} bagian'),
       ),
       const SizedBox(height: 6),
       const Text('Satu pengajuan, satu ACC. Bisa dilanjutkan nanti — isian tersimpan di HP.',

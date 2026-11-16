@@ -28,7 +28,7 @@ KebunBundle _bundle({
     );
 
 Future<void> _pump(WidgetTester t, KebunBundle b,
-    {Future<void> Function(String)? onFill, Future<void> Function(KebunBundle)? onSubmit,
+    {Future<void> Function(String)? onFill, Future<String?> Function(KebunBundle)? onSubmit,
      Future<KebunBundle?> Function()? reload}) async {
   await t.pumpWidget(MaterialApp(home: BundleHubPage(
     bundle: b, today: DateTime.utc(2026, 11, 17),
@@ -117,7 +117,7 @@ void main() {
 
     testWidgets('tombol ajukan aktif saat bundle lokal', (tester) async {
       var submitted = 0;
-      await _pump(tester, _bundle(tahun: '2026-11-10'), onSubmit: (_) async => submitted++);
+      await _pump(tester, _bundle(tahun: '2026-11-10'), onSubmit: (_) async { submitted++; return null; });
       await tester.tap(find.byKey(const Key('hubSubmit')));
       await tester.pumpAndSettle();
       expect(submitted, 1);
@@ -163,7 +163,7 @@ void main() {
         sections: const {'lt': {'date': '2026-11-17', 'holes': 12}});
     await _pump(tester, _bundle(tahun: '2026-11-10'),
         onFill: (_) async {}, reload: () async => after,
-        onSubmit: (b) async => sent = b);
+        onSubmit: (b) async { sent = b; return null; });
     await tester.tap(find.byKey(const Key('hub-lt')));  // isi LT
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('hubSubmit')));
@@ -171,5 +171,41 @@ void main() {
     expect(sent, isNotNull);
     expect(sent!.sections.containsKey('lt'), isTrue,
         reason: 'bagian yang baru diisi harus ikut saat diajukan');
+  });
+
+  // --- kegagalan kirim harus TERLIHAT (owner 2026-11-17) --------------------------------
+  testWidgets('ditolak server: pesan penolakan tampil di layar, bukan diam', (tester) async {
+    // Dulu hub hanya `await onSubmit(...)` tanpa menangkap apa pun: server menolak (mis. `kind`
+    // BUNDLE belum diizinkan) dan layar tampak "loading terus" karena tidak ada yang berubah.
+    await _pump(tester, _bundle(tahun: '2026-11-10'),
+        onSubmit: (_) async => 'Belum terkirim: Kind with value "BUNDLE" fails to match the required pattern');
+    await tester.tap(find.byKey(const Key('hubSubmit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hubSendError')), findsOneWidget);
+    expect(find.textContaining('fails to match'), findsOneWidget);
+  });
+
+  testWidgets('ditolak: tombol hidup lagi setelah gagal (bisa dicoba ulang)', (tester) async {
+    await _pump(tester, _bundle(tahun: '2026-11-10'), onSubmit: (_) async => 'gagal');
+    await tester.tap(find.byKey(const Key('hubSubmit')));
+    await tester.pumpAndSettle();
+    final btn = tester.widget<FilledButton>(find.byKey(const Key('hubSubmit')));
+    expect(btn.onPressed, isNotNull, reason: 'jangan biarkan tombol mati setelah gagal');
+  });
+
+  testWidgets('gagal dilempar sebagai exception juga tertangkap', (tester) async {
+    await _pump(tester, _bundle(tahun: '2026-11-10'),
+        onSubmit: (_) async => throw Exception('Koneksi putus'));
+    await tester.tap(find.byKey(const Key('hubSubmit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hubSendError')), findsOneWidget);
+    expect(find.textContaining('Koneksi putus'), findsOneWidget);
+  });
+
+  testWidgets('berhasil: tidak ada pesan error', (tester) async {
+    await _pump(tester, _bundle(tahun: '2026-11-10'), onSubmit: (_) async => null);
+    await tester.tap(find.byKey(const Key('hubSubmit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hubSendError')), findsNothing);
   });
 }
