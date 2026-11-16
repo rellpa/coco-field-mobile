@@ -529,4 +529,36 @@ void main() {
     expect(find.textContaining('Kebun ini belum ada di data Monev HP'), findsOneWidget);
     expect(find.byKey(const Key('step-umum')), findsNothing);
   });
+
+  // --- bug owner 2026-11-17: dari Peta kebun, form harus LANGSUNG terbuka ---------------
+  testWidgets('dari kebun: form langsung terbuka, bukan daftar Monev dulu', (tester) async {
+    await _pump(tester, kebunId: 'kb-p');
+    // form kunjungan terbuka (bukan daftar)
+    expect(find.byKey(const Key('monevForm')), findsOneWidget);
+    expect(find.byKey(const Key('monevList')), findsNothing);
+    // tombol "Kunjungan baru" tidak boleh tampil — itu yang bikin user mengira harus klik lagi
+    expect(find.byKey(const Key('monevNew')), findsNothing);
+    // layar tunggu juga sudah hilang
+    expect(find.byKey(const Key('monevOpening')), findsNothing);
+  });
+
+  testWidgets('dari kebun OFFLINE: form tetap langsung terbuka', (tester) async {
+    // Inti bugnya: dulu master diunduh lebih dulu, jadi offline = menunggu lama / gagal.
+    await _pump(tester, kebunId: 'kb-p', offline: true);
+    expect(find.byKey(const Key('monevForm')), findsOneWidget);
+    expect(find.byKey(const Key('monevNew')), findsNothing);
+  });
+
+  testWidgets('dari task: form juga langsung terbuka', (tester) async {
+    await _pump(tester, task: (kebunId: 'kb-d', sections: const ['lp'], date: '2026-11-05'));
+    expect(find.byKey(const Key('monevForm')), findsOneWidget);
+    expect(find.byKey(const Key('monevNew')), findsNothing);
+  });
+
+  testWidgets('tanpa kebun tujuan: daftar Monev tetap normal + tombol Kunjungan baru', (tester) async {
+    await _pump(tester);
+    expect(find.byKey(const Key('monevList')), findsOneWidget);
+    expect(find.byKey(const Key('monevNew')), findsOneWidget);
+    expect(find.byKey(const Key('monevForm')), findsNothing);
+  });
 }

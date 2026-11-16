@@ -59,6 +59,9 @@ class _MonevPageState extends State<MonevPage> {
   ExtMaster? _ext;
   String _err = '', _msg = '';
   bool _loading = true, _busy = false;
+  /// Sedang membuka form untuk kebun tertentu: tampilkan tunggu, bukan daftar (biar tidak dikira
+  /// harus memilih kebun lagi).
+  bool _opening = false;
   List<KebunGeo> _neighbors = const [];
 
   DateTime get _now => widget.now ?? DateTime.now();
@@ -72,6 +75,14 @@ class _MonevPageState extends State<MonevPage> {
   }
 
   Future<void> _init() async {
+    // Owner 2026-11-17: kalau halaman ini dibuka UNTUK kebun tertentu (dari Peta kebun / kartu
+    // bundle), form harus langsung terbuka. Sebelumnya `_refresh()` (unduh master) dijalankan
+    // lebih dulu, jadi yang tampil adalah daftar Monev + tombol "Kunjungan baru" selama beberapa
+    // detik — user mengira harus memilih kebun lagi.
+    //
+    // Sekarang: baca data HP → buka form tujuan → baru perbarui master di latar belakang.
+    final wants = widget.task != null || widget.kebunId != null;
+    if (wants && mounted) setState(() => _opening = true);
     try {
       _neighbors = (await readKebunGeo(widget.store, widget.user.id)).$1;
     } catch (_) { /* tanpa boundary kebun lain */ }
@@ -82,15 +93,23 @@ class _MonevPageState extends State<MonevPage> {
       if (!mounted) return;
       setState(() { _drafts = d; _master = m; _ext = x; _loading = false; });
     } catch (_) {
-      if (mounted) setState(() { _err = 'Data Monev di HP tidak bisa dibaca.'; _loading = false; });
+      if (mounted) setState(() { _err = 'Data Monev di HP tidak bisa dibaca.'; _loading = false; _opening = false; });
       return;
     }
-    await _refresh();
+    // Pesan "kebun ini tidak bisa dibuka" harus bertahan: `_refresh()` membersihkan `_err` miliknya
+    // sendiri, jadi tanpa ini alasan penolakan hilang dan user hanya melihat daftar kosong.
+    var targetErr = '';
     if (widget.task != null && mounted) {
       await _fromTask(widget.task!);
+      targetErr = _err;
     } else if (widget.kebunId != null && mounted) {
       await _fromTask((kebunId: widget.kebunId!, sections: const [], date: _today));
+      targetErr = _err;
     }
+    if (mounted) setState(() => _opening = false);
+    // Master diperbarui setelah form terbuka; hasilnya tetap tersimpan untuk kunjungan berikutnya.
+    await _refresh();
+    if (targetErr.isNotEmpty && mounted && _err.isEmpty) setState(() => _err = targetErr);
   }
 
   /// web openMonev({kebunId, presets, date}): bagian = preset task ∩ bagian stream kebun yang didukung HP.
@@ -317,7 +336,9 @@ class _MonevPageState extends State<MonevPage> {
             icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.sync)),
       ]),
-      floatingActionButton: _canMonev && !_loading
+      // Saat membuka form kebun tertentu, tombol "Kunjungan baru" disembunyikan: tidak relevan dan
+      // itulah yang bikin user mengira harus mengulang pilih kebun.
+      floatingActionButton: _canMonev && !_loading && !_opening
           ? FloatingActionButton.extended(key: const Key('monevNew'), onPressed: _new,
               icon: const Icon(Icons.add_location_alt_outlined), label: const Text('Kunjungan baru'))
           : null,
@@ -329,8 +350,18 @@ class _MonevPageState extends State<MonevPage> {
           if (_msg.isNotEmpty) _banner(_msg, ok: true, key: const Key('monevMsg')),
           if (_master == null && !_loading && _err.isEmpty && widget.api != null)
             _banner('Data master belum terunduh. Tarik ke bawah saat ada sinyal.'),
-          if (_loading)
-            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
+          if (_loading || _opening)
+            Padding(
+              key: const Key('monevOpening'),
+              padding: const EdgeInsets.all(40),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const CircularProgressIndicator(),
+                if (_opening) const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text('Membuka kunjungan kebun ini…',
+                      style: TextStyle(fontSize: 12.5, color: KC.muted), textAlign: TextAlign.center)),
+              ]),
+            )
           else if (list.isEmpty)
             _empty()
           else
