@@ -4,7 +4,9 @@ import 'package:coco/monev_dev.dart';
 
 // Owner 2026-11-16: pencatatan per stream dibuka (opsi A).
 // LT/LP/VT tidak lagi hanya DEVELOPMENT dan sifatnya OPSIONAL: tersedia untuk stream apa pun,
-// tapi tidak wajib dipilih. Patokan: web B9 v30 + server p1c_monev.js AVAIL (sama persis).
+// tapi tidak wajib dipilih. Stream UNKNOWN (kebun belum ada data tahun tanam) disamakan dengan
+// stream lain, kecuali 'dmp' (master aktivitas dampingan belum punya baris UNKNOWN).
+// Patokan: web B9 v31 + server p1c_monev.js AVAIL (sama persis).
 // Test ini mengunci paritas ketiga tempat itu supaya tidak mundur diam-diam.
 void main() {
   const lpv = ['lp', 'lt', 'vt'];
@@ -24,13 +26,19 @@ void main() {
       expect(monevAvail['DEVELOPMENT']!.contains(x), isFalse, reason: 'DEVELOPMENT tidak boleh punya $x');
       expect(monevAvail['PRESERVATION']!.contains(x), isTrue, reason: 'PRESERVATION harus punya $x');
     }
-    // UTIL khusus Development, tidak ikut dibuka.
-    expect(monevAvail['PRESERVATION']!.contains('util'), isTrue); // util memang sudah ada
-    expect(monevAvail['UNKNOWN']!.contains('util'), isFalse);
+    // UTIL global (tidak terikat stream): ada di semua stream termasuk UNKNOWN.
+    for (final s in ['DEVELOPMENT', 'PRESERVATION', 'REHABILITATION', 'UNKNOWN']) {
+      expect(monevAvail[s]!.contains('util'), isTrue, reason: '$s harus punya util');
+    }
+    // DMP tetap hanya untuk stream yang punya master aktivitas dampingan.
+    expect(monevAvail['UNKNOWN']!.contains('dmp'), isFalse);
   });
 
-  test('AVAIL: stream tak dikenal tetap bisa mencatat LP/LT/VT', () {
-    expect(monevAvail['UNKNOWN'], lpv);
+  test('AVAIL: stream tak dikenal ikut aturan stream lain (kecuali dmp)', () {
+    // UNKNOWN = kebun yang belum ada data tahun tanam. Aturannya disamakan dengan stream lain,
+    // kecuali 'dmp' yang master aktivitasnya belum ada untuk stream ini.
+    expect(monevAvail['UNKNOWN'], ['gap', 'req', 'yield', 'util', 'lp', 'lt', 'vt']);
+    expect(monevAvail['UNKNOWN']!.contains('dmp'), isFalse);
   });
 
   test('LP/LT/VT opsional: tidak memilihnya bukan pelanggaran aturan', () {
