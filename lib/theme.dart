@@ -65,8 +65,16 @@ ThemeData kakaoTheme() {
     textButtonTheme: TextButtonThemeData(style: ButtonStyle(shape: btnShape)),
     chipTheme: ChipThemeData(
       shape: const StadiumBorder(side: BorderSide(color: KC.border)), backgroundColor: Colors.white,
-      selectedColor: KC.green, labelStyle: const TextStyle(color: KC.text, fontWeight: FontWeight.w500),
-      secondaryLabelStyle: const TextStyle(color: Colors.white), checkmarkColor: Colors.white,
+      selectedColor: KC.green, checkmarkColor: Colors.white,
+      // Chip terpilih berlatar hijau tua (`KC.green`), jadi labelnya wajib putih.
+      // `ChipThemeData.labelStyle` dipakai untuk dua state sekaligus; Chip membaca
+      // `labelStyle.color` lalu me-resolve-nya sebagai WidgetStateProperty, jadi
+      // warnanya harus WidgetStateColor (bukan TextStyle biasa).
+      labelStyle: TextStyle(
+        color: WidgetStateColor.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? Colors.white : KC.text),
+        fontWeight: FontWeight.w500,
+      ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(shape: btnShape,
         side: const WidgetStatePropertyAll(BorderSide(color: KC.border)))),
