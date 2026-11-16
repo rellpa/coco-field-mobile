@@ -203,10 +203,14 @@ class _DevSectionsState extends State<DevSections> {
       _title('Lubang tanam'),
       _err('lt'),
       _err('lt_meta'),
-      if (meta.ltLastN != null)
+      if (meta.ltLastNNow != null)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
-            'LT tercatat terakhir: ${devFmtNum(meta.ltLastN!)} lubang (${devFmtDate(meta.ltLastDate)}). Catatan baru menggantikan hitungan kebutuhan dari LT lama.',
+            'LT tercatat terakhir: ${devFmtNum(meta.ltLastNNow!)} lubang (${devFmtDate(meta.ltLastDate)}). Catatan baru menggantikan hitungan kebutuhan dari LT lama.',
             style: const TextStyle(fontSize: 12, color: KC.muted))),
+      // Koreksi (opsi A): catatan lama TIDAK diubah. Nilai terakhir ditampilkan supaya petugas
+      // bisa langsung menyalinnya, lalu memperbaiki bagian yang salah (jumlah / koordinat).
+      if (meta.ltLast != null && !ro) _ltLastBox(meta.ltLast!),
+      if (meta.ltHist.length > 1) _ltHistList(meta),
       if (meta.need)
         Container(key: const Key('monevLtNeed'), margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(color: KC.warnSoft, borderRadius: BorderRadius.circular(8)),
@@ -264,6 +268,61 @@ class _DevSectionsState extends State<DevSections> {
       const Padding(padding: EdgeInsets.only(bottom: 12), child: Text(
           'Setelah terkirim, kebutuhan kompos, dolomit, bibit penaung, dan bibit kakao dihitung otomatis dari jumlah lubang tanam.',
           style: TextStyle(fontSize: 12, color: KC.muted))),
+    ]));
+  }
+
+  /// Kotak "nilai terakhir" + tombol salin. Inti jalur koreksi opsi A: petugas menyalin dulu,
+  /// lalu hanya memperbaiki yang salah, dan saat Ajukan terbentuk catatan BARU (data lama utuh).
+  Widget _ltLastBox(LtHist h) {
+    final u = d.lt;
+    final pts = h.pts.length;
+    return Container(key: const Key('monevLtLast'), margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: KC.greenSoft, borderRadius: BorderRadius.circular(8)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Catatan terakhir · ${devFmtDate(h.date)}${h.code.isEmpty ? '' : ' · ${h.code}'}',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text('${h.n == null ? 'jumlah belum diisi' : '${devFmtNum(h.n!)} lubang'} · '
+              '${pts == 0 ? 'tanpa titik koordinat' : '$pts titik'}',
+              style: const TextStyle(fontSize: 12, color: KC.text2)),
+          if (h.reason.trim().isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 2), child: Text('Alasan terakhir: ${h.reason}',
+                style: const TextStyle(fontSize: 11.5, color: KC.muted))),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            OutlinedButton.icon(key: const Key('monevLtCopyLast'), icon: const Icon(Icons.copy_all_outlined),
+                label: const Text('Salin nilai terakhir'),
+                onPressed: () => _set(() {
+                  if (h.n != null) u.n = h.n;
+                  if (h.size != null) u.size = h.size;
+                  if (h.dist != null) u.dist = h.dist;
+                  if (h.pts.isNotEmpty) u.pts = [for (final p in h.pts) [p[0], p[1]]];
+                })),
+            if (pts > 0)
+              OutlinedButton.icon(key: const Key('monevLtCopyPts'), icon: const Icon(Icons.place_outlined),
+                  label: Text('Salin $pts titik saja'),
+                  onPressed: () => _set(() => u.pts = [for (final p in h.pts) [p[0], p[1]]])),
+          ]),
+          const Padding(padding: EdgeInsets.only(top: 6), child: Text(
+              'Data lama tidak diubah. Saat diajukan, isian ini tersimpan sebagai catatan baru yang menggantikan hitungan lama.',
+              style: TextStyle(fontSize: 11.5, color: KC.muted))),
+        ]));
+  }
+
+  /// Riwayat catatan LT: catatan yang sudah digantikan tetap terlihat sebagai jejak.
+  Widget _ltHistList(DevMeta meta) {
+    final rows = meta.ltHist;
+    return Padding(padding: const EdgeInsets.only(bottom: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Riwayat lubang tanam (${rows.length})',
+          key: const Key('monevLtHist'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 4),
+      for (final h in rows.take(6))
+        Padding(padding: const EdgeInsets.only(bottom: 2), child: Text(
+            '${devFmtDate(h.date)} · ${h.n == null ? '—' : devFmtNum(h.n!)} lubang · ${h.pts.length} titik'
+            '${h.alive ? '' : ' · dibatalkan'}',
+            style: TextStyle(fontSize: 11.5, color: h.alive ? KC.text2 : KC.muted,
+                decoration: h.alive ? null : TextDecoration.lineThrough))),
+      if (rows.length > 6) Text('dan ${rows.length - 6} catatan lain', style: const TextStyle(fontSize: 11.5, color: KC.muted)),
     ]));
   }
 

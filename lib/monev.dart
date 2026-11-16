@@ -18,9 +18,11 @@ import 'server.dart';
 
 const monevAvail = {
   'DEVELOPMENT': ['lp', 'lt', 'vt', 'util'],
-  'PRESERVATION': ['gap', 'req', 'dmp', 'yield', 'util'],
-  'REHABILITATION': ['gap', 'req', 'dmp', 'yield', 'util'],
-  'UNKNOWN': <String>[],
+  // Owner 2026-11-16: LP/LT/VT dibuka untuk semua stream (fokus pencatatan, record history).
+  // Paritas web B9 v30 + server p1c_monev.js (AVAIL sama persis).
+  'PRESERVATION': ['gap', 'req', 'dmp', 'yield', 'util', 'lp', 'lt', 'vt'],
+  'REHABILITATION': ['gap', 'req', 'dmp', 'yield', 'util', 'lp', 'lt', 'vt'],
+  'UNKNOWN': ['lp', 'lt', 'vt'],
 };
 /// Bagian yang sudah bisa dikirim dari app (p1c-1 + p1c-2 + p1d).
 const monevSupported = ['gap', 'req', 'yield', 'dmp', 'util', 'lp', 'lt', 'vt'];

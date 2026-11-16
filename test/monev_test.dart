@@ -80,7 +80,8 @@ void main() {
         req: [MonevReq(itemId: 'it-sul', qty: 3, reason: ' mati ', purpose: 'TANAM_BARU')], catatan: ' ok ');
     final p = d.payload({}, userId: 7, username: 'u');
     expect(p['kind'], 'MONEV');
-    expect(p['sections'], ['gap', 'req']);
+    // lp kini ikut terkirim: LP/LT/VT dibuka untuk semua stream (owner 2026-11-16, paritas web v30).
+    expect(p['sections'], ['gap', 'req', 'lp']);
     expect(p['gap'], {'version_no': 1, 'scope': 'FULL', 'answers': {'p0': 'p0r2'}, 'note': ''});
     expect(p.containsKey('yield'), isFalse);
     expect(p['catatan'], 'ok');

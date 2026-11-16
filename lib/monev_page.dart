@@ -244,7 +244,10 @@ class _MonevPageState extends State<MonevPage> {
     final k = widget.kebun.where((x) => x.id == d.kebunId).firstOrNull;
     final ro = d.state == 'SENT' || d.state == 'QUEUED';
     final kx = ro ? await _ms.readKebun(d.kebunId) : await _kebunExt(d.kebunId);
-    final dev = d.stream != 'DEVELOPMENT' ? null : ro ? await _ms.readDev(d.kebunId) : await _devMeta(d.kebunId);
+    // Owner 2026-11-16: LT/LP/VT dibuka untuk semua stream, jadi DevMeta (riwayat ukur + titik VT)
+    // diambil untuk stream apa pun yang punya bagian lp/lt/vt — bukan hanya DEVELOPMENT.
+    final needDev = d.sections.any((s) => s == 'lp' || s == 'lt' || s == 'vt') || d.stream == 'DEVELOPMENT';
+    final dev = !needDev ? null : ro ? await _ms.readDev(d.kebunId) : await _devMeta(d.kebunId);
     if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevForm(
       draft: d, kebun: k, master: _master, gap: widget.gap, today: _today, user: widget.user, ext: _ext, kx: kx, dev: dev,

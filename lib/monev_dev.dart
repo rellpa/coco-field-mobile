@@ -89,9 +89,36 @@ class VtLine {
       ret: _num(j['ret']) ?? 0, used: _num(j['used']) ?? 0, date: _s(j['date']), unit: _s(j['unit']).isEmpty ? 'BIBIT' : _s(j['unit']));
 }
 
+/// Satu catatan lubang tanam yang sudah tersimpan di kebun (untuk history + koreksi).
+class LtHist {
+  const LtHist({this.id = '', this.code = '', this.date = '', this.n, this.size, this.dist, this.reason = '',
+      this.notes = '', this.pts = const [], this.status = 'SAVED', this.voidReason = '', this.createdAt = ''});
+  final String id, code, date, reason, notes, status, voidReason, createdAt;
+  final int? n;
+  final String? size, dist;
+  /// Titik [lng, lat] seperti tersimpan di `lt_points` (GeoJSON MultiPoint).
+  final List<List<double>> pts;
+  bool get alive => status != 'VOIDED';
+  Map<String, dynamic> toJson() => {'id': id, 'code': code, 'date': date, 'n': n, 'size': size, 'dist': dist,
+    'reason': reason, 'notes': notes, 'pts': pts, 'status': status, 'voidReason': voidReason, 'createdAt': createdAt};
+  /// Dari baris `lubang_tanam_actual` apa adanya (nama field server).
+  factory LtHist.fromRow(Map r) => LtHist(
+        id: _s(r['id']), code: _s(r['lt_code']), date: _day(r['tanggal_lt_actual']),
+        n: _num(r['jumlah_lt_aktual'])?.toInt(), size: r['ltSizeSpecId'] as String?, dist: r['ltDistanceSpecId'] as String?,
+        reason: _s(r['change_reason']), notes: _s(r['catatan_lt']), pts: _ptsOf(r['lt_points']),
+        status: _s(r['status']).isEmpty ? 'SAVED' : _s(r['status']), voidReason: _s(r['void_reason']),
+        createdAt: _s(r['createdAt']),
+      );
+  static LtHist fromJson(Map j) => LtHist(id: _s(j['id']), code: _s(j['code']), date: _s(j['date']), n: _num(j['n'])?.toInt(),
+      size: j['size'] as String?, dist: j['dist'] as String?, reason: _s(j['reason']), notes: _s(j['notes']),
+      pts: [for (final p in (j['pts'] as List? ?? const [])) if (p is List && p.length >= 2 && p[0] is num && p[1] is num)
+        [(p[0] as num).toDouble(), (p[1] as num).toDouble()]],
+      status: _s(j['status']).isEmpty ? 'SAVED' : _s(j['status']), voidReason: _s(j['voidReason']), createdAt: _s(j['createdAt']));
+}
+
 class DevMeta {
   const DevMeta({this.lpN = 0, this.lpStart = '', this.lpLastPct, this.lpLastDate = '', this.specs = const [], this.geo,
-      this.need = false, this.ltLastN, this.ltLastDate = '', this.lines = const []});
+      this.need = false, this.ltLastN, this.ltLastDate = '', this.lines = const [], this.ltHist = const []});
   final int lpN;
   final String lpStart, lpLastDate, ltLastDate;
   final int? lpLastPct, ltLastN;
@@ -101,19 +128,36 @@ class DevMeta {
   /// Kebun sudah punya plan / tanda terima distribusi -> alasan LT wajib.
   final bool need;
   final List<VtLine> lines;
+  /// Riwayat catatan lubang tanam, terbaru dulu. Dipakai untuk koreksi (opsi A):
+  /// catatan lama tidak diubah, nilai terakhir dipakai sebagai titik awal isian baru.
+  final List<LtHist> ltHist;
   List<VtLine> get open => [for (final l in lines) if (l.sisa > 0) l];
   List<List<List<List<double>>>>? get rings => parseDevGeo(geo);
   Map<String, VtLine> get lineBy => {for (final l in lines) l.id: l};
+  /// Catatan LT terbaru yang masih berlaku (status SAVED, belum VOIDED).
+  LtHist? get ltLast => firstAlive(ltHist);
+  /// Jumlah LT berjalan: diturunkan dari riwayat (bukan field terpisah) supaya tidak bisa
+  /// tidak sinkron dengan daftar yang ditampilkan.
+  int? get ltLastNNow => ltLast?.n ?? ltLastN;
+
+  /// Cari catatan pertama yang masih berlaku. Catatan VOIDED tidak dipakai sebagai acuan.
+  static LtHist? firstAlive(List<LtHist> h) {
+    for (final x in h) {
+      if (x.alive) return x;
+    }
+    return null;
+  }
 
   Map<String, dynamic> toJson() => {'lpN': lpN, 'lpStart': lpStart, 'lpLastPct': lpLastPct, 'lpLastDate': lpLastDate,
     'specs': [for (final s in specs) s.toJson()], 'geo': geo, 'need': need, 'ltLastN': ltLastN, 'ltLastDate': ltLastDate,
-    'lines': [for (final l in lines) l.toJson()]};
+    'lines': [for (final l in lines) l.toJson()], 'ltHist': [for (final h in ltHist) h.toJson()]};
   static DevMeta? fromJson(Object? j) => j is Map
       ? DevMeta(lpN: (_num(j['lpN']) ?? 0).toInt(), lpStart: _s(j['lpStart']), lpLastPct: _num(j['lpLastPct'])?.toInt(),
           lpLastDate: _s(j['lpLastDate']), specs: [for (final s in (j['specs'] as List? ?? const [])) if (s is Map) LtSpec.fromJson(s)],
           geo: j['geo'] is Map ? (j['geo'] as Map).cast<String, dynamic>() : null, need: j['need'] == true,
           ltLastN: _num(j['ltLastN'])?.toInt(), ltLastDate: _s(j['ltLastDate']),
-          lines: [for (final l in (j['lines'] as List? ?? const [])) if (l is Map) VtLine.fromJson(l)])
+          lines: [for (final l in (j['lines'] as List? ?? const [])) if (l is Map) VtLine.fromJson(l)],
+          ltHist: [for (final h in (j['ltHist'] as List? ?? const [])) if (h is Map) LtHist.fromJson(h)])
       : null;
 
   /// lpSumText web.
@@ -142,8 +186,9 @@ Future<DevMeta> fetchDevMeta(NocoApi api, String kebunId) async {
   final (_, nPlan) = await api.list('distribution_plan_line', filter: kf, fields: ['id'], pageSize: 1);
   final rcs = await api.listAll('delivery_receipt', filter: {...kf, 'receipt_status': {r'$in': ['SAVED', 'CORRECTED']}},
       fields: ['id', 'receipt_code', 'delivery_date_actual'], maxRows: 500);
-  final lts = await api.listAll('lubang_tanam_actual', filter: {...kf, 'status': {r'$eq': 'SAVED'}},
-      fields: ['id', 'jumlah_lt_aktual', 'tanggal_lt_actual', 'createdAt'], maxRows: 500)
+  final lts = await api.listAll('lubang_tanam_actual', filter: kf,
+      fields: ['id', 'lt_code', 'jumlah_lt_aktual', 'tanggal_lt_actual', 'status', 'void_reason', 'change_reason',
+        'catatan_lt', 'lt_points', 'ltSizeSpecId', 'ltDistanceSpecId', 'createdAt'], maxRows: 500)
     ..sort(_byNewest);
   var lines = <VtLine>[];
   if (rcs.isNotEmpty) {
@@ -185,14 +230,37 @@ Future<DevMeta> fetchDevMeta(NocoApi api, String kebunId) async {
       g = null;
     }
   }
+  // Riwayat LT: catatan terbaru dulu. Hanya yang SAVED dipakai sebagai acuan nilai berjalan;
+  // yang VOIDED tetap ditampilkan sebagai jejak, tapi tidak dipakai prefill.
+  final ltHist = <LtHist>[for (final r in lts) LtHist.fromRow(r)];
+  final alive = ltHist.where((h) => h.alive).toList();
   return DevMeta(
     lpN: lps.length, lpStart: lps.isEmpty ? '' : _day(lps.first['activity_date']),
     lpLastPct: lps.isEmpty ? null : _num(lps.last['progress_pct'])?.toInt(), lpLastDate: lps.isEmpty ? '' : _day(lps.last['activity_date']),
     specs: [for (final s in specs) LtSpec(_s(s['id']), _s(s['spec_type']), _s(s['spec_label']))],
     geo: g is Map ? g.cast<String, dynamic>() : null, need: nPlan + rcs.length > 0,
-    ltLastN: lts.isEmpty ? null : _num(lts.first['jumlah_lt_aktual'])?.toInt(), ltLastDate: lts.isEmpty ? '' : _day(lts.first['tanggal_lt_actual']),
-    lines: lines,
+    ltLastN: alive.isEmpty ? null : alive.first.n, ltLastDate: alive.isEmpty ? '' : alive.first.date,
+    lines: lines, ltHist: ltHist,
   );
+}
+
+/// `lt_points` bisa Map GeoJSON MultiPoint {coordinates:[[lng,lat],...]} atau string JSON.
+List<List<double>> _ptsOf(Object? v) {
+  var x = v;
+  if (x is String) {
+    try {
+      x = jsonDecode(x);
+    } on FormatException {
+      return const [];
+    }
+  }
+  if (x is! Map) return const [];
+  final c = x['coordinates'];
+  if (c is! List) return const [];
+  return [
+    for (final p in c)
+      if (p is List && p.length >= 2 && p[0] is num && p[1] is num) [(p[0] as num).toDouble(), (p[1] as num).toDouble()],
+  ];
 }
 
 /* ---------------- isian ---------------- */
