@@ -434,6 +434,14 @@ class _LoginPageState extends State<LoginPage> {
         Expanded(child: Text('Login pertama perlu sinyal. Setelah itu data kerja bisa dipakai tanpa sinyal.',
             style: TextStyle(color: KC.text2, fontSize: 13))),
       ]),
+      // Owner sering menguji beberapa URL (lokal, LAN, demo publik) dan build lama bisa
+      // tertinggal di salah satunya. Versi + penanda build di layar login membuat build yang
+      // sedang dibuka bisa dipastikan tanpa menebak.
+      const SizedBox(height: 10),
+      Text('COCO $appVersion+$appBuild · build $appBuildStamp',
+          key: const Key('appVersion'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: KC.faint, fontSize: 11)),
       if (_inst.kind != InstallKind.none) ...[
         const SizedBox(height: 20),
         OutlinedButton.icon(key: const Key('installLogin'), onPressed: () => installCoco(context, _inst),

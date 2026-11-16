@@ -17,11 +17,23 @@ class AppDirEvidenceStore implements EvidenceStore {
   static const _db = 'coco_evidence', _store = 'files';
   static Future<web.IDBDatabase>? _open;
 
+  /// Lihat `IdbDraftStore._opTimeout`: IndexedDB tanpa batas waktu bisa menggantung
+  /// selamanya (koneksi diblokir / transaksi tak pernah tutup) dan membuat upload
+  /// evidence berhenti tanpa pesan apa pun.
+  static const _opTimeout = Duration(seconds: 20);
+
+  static Future<T> _guard<T>(Future<T> f) => f.timeout(_opTimeout,
+      onTimeout: () => throw StateError('Penyimpanan file browser tidak menjawab (IndexedDB)'));
+
   static Future<T> _req<T extends JSAny?>(web.IDBRequest r) {
     final c = Completer<T>();
-    r.onsuccess = ((web.Event _) => c.complete(r.result as T)).toJS;
-    r.onerror = ((web.Event _) => c.completeError(StateError('IndexedDB: ${r.error?.message}'))).toJS;
-    return c.future;
+    r.onsuccess = ((web.Event _) {
+      if (!c.isCompleted) c.complete(r.result as T);
+    }).toJS;
+    r.onerror = ((web.Event _) {
+      if (!c.isCompleted) c.completeError(StateError('IndexedDB: ${r.error?.message}'));
+    }).toJS;
+    return _guard(c.future);
   }
 
   static Future<web.IDBDatabase> _dbf() => _open ??= () {
@@ -29,15 +41,27 @@ class AppDirEvidenceStore implements EvidenceStore {
     r.onupgradeneeded = ((web.Event _) {
       (r.result as web.IDBDatabase).createObjectStore(_store);
     }).toJS;
-    return _req<web.IDBDatabase>(r);
+    r.onblocked = ((web.Event _) {
+      _open = null;
+    }).toJS;
+    return _guard(_req<web.IDBDatabase>(r)).catchError((Object e) {
+      _open = null;
+      throw e;
+    });
   }();
 
   static Future<void> _done(web.IDBTransaction t) {
     final c = Completer<void>();
-    t.oncomplete = ((web.Event _) => c.complete()).toJS;
-    t.onerror = ((web.Event _) => c.completeError(StateError('IndexedDB: ${t.error?.message}'))).toJS;
-    t.onabort = ((web.Event _) => c.completeError(StateError('IndexedDB dibatalkan (penyimpanan penuh?)'))).toJS;
-    return c.future;
+    t.oncomplete = ((web.Event _) {
+      if (!c.isCompleted) c.complete();
+    }).toJS;
+    t.onerror = ((web.Event _) {
+      if (!c.isCompleted) c.completeError(StateError('IndexedDB: ${t.error?.message}'));
+    }).toJS;
+    t.onabort = ((web.Event _) {
+      if (!c.isCompleted) c.completeError(StateError('IndexedDB dibatalkan (penyimpanan penuh?)'));
+    }).toJS;
+    return _guard(c.future);
   }
 
   String _prefix(String draftId) {

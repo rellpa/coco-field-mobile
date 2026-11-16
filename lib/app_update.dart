@@ -9,6 +9,13 @@ import 'server.dart';
 const appVersion = '1.2.16';
 const appBuild = 19;
 
+/// Penanda build: diisi saat build (`--dart-define=COCO_BUILD=...`), default `dev`.
+///
+/// Kenapa perlu: owner menguji beberapa URL (localhost, IP LAN, demo publik) dan build lama bisa
+/// tertinggal di salah satunya. Tanpa penanda, "masih ngebug" tidak bisa dibedakan antara bug nyata
+/// dan build basi. Ditampilkan di layar login halaman pertama.
+const appBuildStamp = String.fromEnvironment('COCO_BUILD', defaultValue: 'dev');
+
 /// Rilis publik lewat GitHub Releases (owner 2026-11-10). `releases/latest/download/<file>` selalu
 /// mengarah ke rilis terbaru dan tidak memakai API GitHub (tidak kena batas 60 request/jam per IP).
 /// Isi saat build: --dart-define=COCO_UPDATE_URL=https://github.com/AKUN/REPO/releases/latest/download

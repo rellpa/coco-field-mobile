@@ -907,12 +907,21 @@ class _HomePageState extends State<HomePage> {
               username: u.username, app: appMeta()),
           capturedAt: DateTime.now().toUtc().toIso8601String());
       bundleMarkSubmitted(b, cid, now: DateTime.now().toUtc().toIso8601String());
-      await BundleStore(store: widget.store, userId: u.id).put(b);
+      // Server SUDAH menerima pengajuan di titik ini. Menandai bundle terkirim di HP adalah
+      // pekerjaan tambahan: kalau penyimpanan perangkat gagal/menggantung, pengajuan tetap
+      // berhasil dan petugas TIDAK boleh melihat "loading terus" untuk sesuatu yang sudah masuk.
+      var simpanGagal = '';
+      try {
+        await BundleStore(store: widget.store, userId: u.id).put(b);
+      } catch (e) {
+        simpanGagal = ' Pengajuan sudah masuk server, tetapi tanda terkirim di HP gagal disimpan '
+            '($e). Jangan ajukan ulang bundle ini.';
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Bundle terkirim · menunggu ACC')));
+            SnackBar(content: Text('Bundle terkirim · menunggu ACC$simpanGagal')));
       }
-      return null;
+      return simpanGagal.isEmpty ? null : simpanGagal.trim();
     } on ApiException catch (e) {
       // Gagal kirim: bundle TIDAK diubah, tetap LOKAL supaya bisa dicoba lagi.
       final msg = e is ApiOffline

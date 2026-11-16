@@ -14,7 +14,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/Library/Flutter/flutter/bin:$PATH"
 
-flutter build web --release --no-web-resources-cdn "$@"
+# Penanda build: waktu + commit, ditampilkan di layar login (`appBuildStamp`).
+# Tanpa ini build lama di salah satu URL sulit dibedakan dari bug nyata.
+STAMP="$(date -u +%m%d-%H%M)"
+if git rev-parse --short HEAD >/dev/null 2>&1; then
+  STAMP="$STAMP-$(git rev-parse --short HEAD)"
+fi
+echo "build stamp: $STAMP"
+
+flutter build web --release --no-web-resources-cdn \
+  --dart-define=COCO_BUILD="$STAMP" "$@"
 
 python3 - <<'EOF'
 import hashlib, json, os, re
