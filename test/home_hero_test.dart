@@ -42,14 +42,14 @@ Future<void> pumpHome(WidgetTester tester, MemStore store, {SessionUser? user}) 
 }
 
 void main() {
-  testWidgets('kartu Hari ini: ajakan saat cache tugas belum ada', (tester) async {
+  testWidgets('kartu TASK: ajakan saat cache tugas belum ada', (tester) async {
     await pumpHome(tester, MemStore(), user: me);
-    expect(find.text('Hari ini'), findsOneWidget);
+    expect(find.text('TASK'), findsOneWidget);
     expect(find.text('Data tugas belum tersimpan'), findsOneWidget);
     expect(find.text('Buka Tugas saya'), findsOneWidget);
   });
 
-  testWidgets('kartu Hari ini: hitung tugas hari ini dari cache DOP', (tester) async {
+  testWidgets('kartu TASK: hitung tugas hari ini dari cache DOP', (tester) async {
     final store = MemStore();
     await DopStore(store, me.id).writeTasks([
       task('t1', 'DOP-001', '2026-11-16'),

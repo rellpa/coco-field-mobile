@@ -390,7 +390,7 @@ class _KebunMapPageState extends State<KebunMapPage> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !widget.embedded,
-        title: const Text('Peta kebun'),
+        title: const Text('Kebun'),
         actions: [
           if (_kebun.isNotEmpty)
             IconButton(key: const Key('kebunSearch'), tooltip: 'Cari / daftar kebun', icon: const Icon(Icons.search), onPressed: _list),

@@ -599,11 +599,19 @@ void main() {
       await tester.tap(find.byKey(const Key('syncData')));
       await tester.pumpAndSettle();
       expect(find.text('Ditolak'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('stat-proses')));
+      // Saring per status dilakukan di halaman Pengajuan (daftar penuh).
+      final more = find.byKey(const Key('homeMore'));
+      await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      final page = find.byKey(const Key('pengajuanList'));
+      Finder inPage(String k) => find.descendant(of: page, matching: find.byKey(Key(k)));
+      await tester.tap(inPage('stat-proses'));
       await tester.pumpAndSettle();
       expect(find.text('Ditolak'), findsNothing, reason: 'filter Diproses');
       expect(find.text('DIPROSES · 0'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('chip-act')));
+      await tester.tap(inPage('chip-act'));
       await tester.pumpAndSettle();
       expect(find.text('Ditolak'), findsOneWidget);
       await tester.tap(find.text('Ditolak'));

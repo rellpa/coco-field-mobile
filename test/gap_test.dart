@@ -340,6 +340,16 @@ void main() {
         configId: 'c', createdAt: '2026-11-03T16:40:00')]);
     await tester.pumpWidget(MaterialApp(home: HomePage(owner: 'fx', store: store, now: now)));
     await tester.pumpAndSettle();
+    // Home cuma menampilkan 3 pengajuan terbaru.
+    expect(find.text('Akuisisi · Petani Uji C'), findsOneWidget);
+    expect(find.text('Assessment GAP · KB-0231'), findsOneWidget);
+    // Daftar penuh + kelompok hari ada di halaman Pengajuan.
+    final more = find.byKey(const Key('homeMore'));
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pengajuanList')), findsOneWidget);
     expect(find.text('Akuisisi · Petani Uji C'), findsOneWidget);
     expect(find.text('Assessment GAP · KB-0231'), findsOneWidget);
     for (final g in ['HARI INI', 'KEMARIN', 'SEBELUMNYA']) { expect(find.text(g), findsOneWidget); }
@@ -373,7 +383,7 @@ void main() {
     expect(timeLabel(DateTime(2026, 11, 3, 7, 5), DateTime(2026, 11, 4)), 'Kemarin 07.05');
     expect(timeLabel(DateTime(2025, 1, 2), DateTime(2026, 11, 4)), '2 Jan 2025');
   });
-  testWidgets('home: daftar per 10, tombol tampilkan lagi, reset saat cari', (tester) async {
+  testWidgets('home: 3 pengajuan terbaru, "Lihat semua" buka daftar penuh (45 item)', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     addTearDown(tester.view.reset);
     final store = MemStore();
@@ -384,22 +394,18 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: HomePage(owner: 'fx', store: store, now: DateTime(2026, 11, 4, 10))));
     await tester.pumpAndSettle();
     final more = find.byKey(const Key('homeMore'));
-    await tester.scrollUntilVisible(more, 300, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Tampilkan 10 lagi · sisa 35'), findsOneWidget);
-    expect(find.text('10 dari 45 ditampilkan'), findsOneWidget);
-    for (var i = 0; i < 3; i++) {
-      await tester.tap(more);
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(more, 300, scrollable: find.byType(Scrollable).first);
-    }
-    expect(find.text('Tampilkan 5 lagi · sisa 5'), findsOneWidget);
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    expect(find.text('Lihat semua 45 pengajuan'), findsOneWidget);
     await tester.tap(more);
     await tester.pumpAndSettle();
-    expect(more, findsNothing);
-    await tester.scrollUntilVisible(find.text('45 dari 45 ditampilkan'), 300, scrollable: find.byType(Scrollable).first);
-    await tester.enterText(find.byType(TextField).first, 'Petani P');
+    expect(find.byKey(const Key('pengajuanList')), findsOneWidget);
+    expect(find.text('45/45'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Petani P07');
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('10 dari 45 ditampilkan'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('1/45'), findsOneWidget);
+    expect(find.text('Petani P07'), findsOneWidget);
+    expect(find.text('Petani P08'), findsNothing);
   });
 
   testWidgets('dari Peta kebun: langsung draft baru kebun itu (tanggal hari ini), buka lagi = draft yang sama', (tester) async {
