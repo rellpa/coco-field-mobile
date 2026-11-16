@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
@@ -36,24 +37,48 @@ class LocationUnavailable implements Exception {
   String toString() => message;
 }
 
+/// Batas waktu yang dipakai lapisan kita sendiri, bukan `timeLimit` plugin.
+///
+/// **Jangan dihapus.** `geolocator_web` 4.1.4 (`html_geolocation_manager.dart:36`) meneruskan
+/// `timeLimit` ke `PositionOptions.timeout` dalam **mikrodetik**, padahal API browser mengharapkan
+/// **milidetik**: `timeLimit: 30 detik` menjadi 30.000.000 ms ≈ 8,3 jam. Akibatnya, saat browser
+/// belum mendapat fix GPS (atau prompt izin tidak dijawab), panggilan menggantung berjam-jam dan
+/// `_saving` di form tetap `true` — tombol Ajukan mati terus, baik online maupun offline.
+/// `timeout` di bawah membuat perilaku sama di Android, iOS, dan web.
 class GeolocatorSource implements LocationSource {
   const GeolocatorSource({this.timeLimit = const Duration(seconds: 30)});
   final Duration timeLimit;
+
+  static const _noFix = LocationUnavailable('Lokasi belum didapat · coba lagi di tempat terbuka');
+
+  /// Jalankan [f] dengan batas waktu; lewat batas = [LocationUnavailable], bukan hang.
+  Future<T> _guard<T>(Future<T> Function() f) async {
+    try {
+      return await f().timeout(timeLimit);
+    } on TimeoutException {
+      throw _noFix;
+    } on LocationUnavailable {
+      rethrow;
+    } catch (_) {
+      throw _noFix;
+    }
+  }
+
   @override
   Future<GpsFix> current() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
+    if (!await _guard(Geolocator.isLocationServiceEnabled)) {
       throw const LocationUnavailable('GPS mati · nyalakan lokasi di HP');
     }
-    var perm = await Geolocator.checkPermission();
+    var perm = await _guard(Geolocator.checkPermission);
     if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
+      perm = await _guard(Geolocator.requestPermission);
     }
     if (perm == LocationPermission.denied ||
         perm == LocationPermission.deniedForever) {
       throw const LocationUnavailable('Izin lokasi ditolak');
     }
     try {
-      final p = await Geolocator.getCurrentPosition(
+      final p = await _guard(() => Geolocator.getCurrentPosition(
         // Titik sudut harus posisi sekarang, bukan cache/hasil smoothing
         // fused provider (terlihat di emulator API 24 saat pindah cepat).
         locationSettings: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
@@ -66,10 +91,12 @@ class GeolocatorSource implements LocationSource {
                 accuracy: LocationAccuracy.best,
                 timeLimit: timeLimit,
               ),
-      );
+      ));
       return GpsFix(p.latitude, p.longitude, p.accuracy, mocked: p.isMocked);
+    } on LocationUnavailable {
+      rethrow;
     } catch (_) {
-      throw const LocationUnavailable('Lokasi belum didapat · coba lagi di tempat terbuka');
+      throw _noFix;
     }
   }
 }

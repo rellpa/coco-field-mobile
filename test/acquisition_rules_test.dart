@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:coco/acquisition_rules.dart';
 import 'package:coco/main.dart';
 
+import '_geo_fake.dart';
 import 'form_driver.dart';
 
 class MemoryDraftStore implements DraftStore {
@@ -110,7 +111,7 @@ void main() {
 
   testWidgets('ID draft dibuat sekali dan tetap saat draft diedit ulang', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await pickPetani(tester, 'contoh a', 'fx-pt-1');
     await tapSave(tester);
@@ -123,7 +124,7 @@ void main() {
 
     // reopen app, edit lagi: ID tetap
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await pickJenis(tester, 'Lahan KBK');
     await tapSave(tester);
@@ -140,7 +141,7 @@ void main() {
 
   testWidgets('draft lama tanpa ID mendapat ID saat disimpan ulang', (tester) async {
     final store = MemoryDraftStore()..values['fixture'] = jsonEncode({'petani': 'Legacy'});
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await tapSave(tester);
     expect(uuidV4Pattern.hasMatch(
@@ -150,7 +151,7 @@ void main() {
   testWidgets('tahun tanam invalid tetap disimpan sebagai draft dengan peringatan', (tester) async {
     // Picker hanya menghasilkan nilai valid; nilai rusak datang dari draft lama.
     final store = MemoryDraftStore()..values['fixture'] = jsonEncode({'tahun': '14/03/2026'});
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await goStep(tester, 1);
     expect(find.text('Isi tahun (2026) atau tanggal (2026-03-14)'), findsOneWidget);
@@ -160,7 +161,7 @@ void main() {
   });
 
   testWidgets('tahun tanam valid menampilkan kandidat stream', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: MemoryDraftStore())));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: MemoryDraftStore())));
     await tester.pumpAndSettle();
     await setTahun(tester, '2015');
     expect(tileValue(tester, 'tahun'), 'Tahun 2015');
@@ -170,7 +171,7 @@ void main() {
 
   testWidgets('luas ha tampil setelah polygon disimpan, peringatan >10 ha', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setPolygon(tester,
         '117.0,0.0\n117.01,0.0\n117.01,0.01\n117.0,0.01');
@@ -182,7 +183,7 @@ void main() {
 
   testWidgets('kalender tanam: masa depan terkunci, tanggal lengkap tersimpan', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await goStep(tester, 1);
     await tester.tap(find.byKey(const Key('tahun')));
@@ -204,7 +205,7 @@ void main() {
 
   testWidgets('polygon kecil tidak memunculkan peringatan luas', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setPolygon(tester,
         '117.0,2.0\n117.001,2.0\n117.001,2.001\n117.0,2.001');
@@ -215,7 +216,7 @@ void main() {
 
   // Owner 2026-11-16: opsi "Hanya tahun" TETAP ADA, tetapi user harus sadar dampaknya.
   testWidgets('tahun berjalan: warning Hanya tahun tampil, stream tetap terlihat', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: MemoryDraftStore())));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: MemoryDraftStore())));
     await tester.pumpAndSettle();
     await setTahun(tester, '${DateTime.now().year}');
     expect(find.byKey(const Key('streamHint'), skipOffstage: false), findsOneWidget,
@@ -226,7 +227,7 @@ void main() {
   });
 
   testWidgets('tahun lampau: tidak ada warning (pilihan itu aman)', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: MemoryDraftStore())));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: MemoryDraftStore())));
     await tester.pumpAndSettle();
     await setTahun(tester, '2015');
     expect(find.byKey(const Key('streamHint'), skipOffstage: false), findsOneWidget);
@@ -236,7 +237,7 @@ void main() {
 
   testWidgets('warning tidak menghalangi simpan draft', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setTahun(tester, '${DateTime.now().year}');
     expect(find.byKey(const Key('streamWarn'), skipOffstage: false), findsOneWidget);

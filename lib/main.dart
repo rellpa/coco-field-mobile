@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -902,13 +903,22 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   }
 
   /// GPS saat simpan → `geo_check` (status relatif ke polygon draft; tanpa polygon = NO_BOUNDARY).
+  /// Lokasi TIDAK boleh menahan penyimpanan/pengajuan.
+  ///
+  /// Batas waktu dipasang di sini juga — bukan hanya di [GeolocatorSource] — supaya sumber lokasi
+  /// apa pun (termasuk plugin yang salah satuan waktu) tidak bisa membuat form menggantung dengan
+  /// `_saving = true`, yang membuat tombol Ajukan mati tanpa penjelasan.
+  static const _locTimeout = Duration(seconds: 30);
+
   Future<Map<String, dynamic>> _captureHere(List<List<double>> polygon) async {
     GpsFix? fix;
     var err = '';
     try {
-      fix = await widget.location.current();
+      fix = await widget.location.current().timeout(_locTimeout);
     } on LocationUnavailable catch (e) {
       err = e.message;
+    } on TimeoutException {
+      err = 'Lokasi belum didapat · coba lagi di tempat terbuka';
     } catch (_) {
       err = 'Lokasi tidak didapat';
     }
@@ -950,7 +960,12 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     if (widget.user != null) {
       setState(() { _saving = true; _message = 'Menyimpan & mengecek lokasi…'; });
       geo = mergeGeo(prevGeo, await _captureHere(polygon));
-      if (!mounted || widget.owner != owner) return;
+      // Reset dulu: `return` di sini keluar sebelum blok try/finally di bawah, dan dulu
+      // meninggalkan `_saving = true` selamanya (tombol mati, form seperti loading terus).
+      if (!mounted || widget.owner != owner) {
+        if (mounted) setState(() => _saving = false);
+        return;
+      }
     }
     final draft = AcquisitionDraft(
       geo: geo,

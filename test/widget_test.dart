@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:coco/main.dart';
 
+import '_geo_fake.dart';
 import 'form_driver.dart';
 
 class MemoryDraftStore implements DraftStore {
@@ -39,7 +40,7 @@ void main() {
 
   testWidgets('draft polygon berpotongan memberi peringatan dan tetap menyimpan geometri', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setPolygon(tester, '117,2\n118,3\n117,3\n118,2\n117,2.5');
     await saveForm(tester);
@@ -51,12 +52,12 @@ void main() {
 
   testWidgets('peringatan polygon berpotongan tetap terlihat setelah app dibuka ulang', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setPolygon(tester, '117,2\n118,3\n117,3\n118,2\n117,2.5');
     await saveForm(tester);
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await goStep(tester, 2);
     expect(find.text('Polygon tersimpan · perlu review geometri'), findsOneWidget);
@@ -65,7 +66,7 @@ void main() {
   testWidgets('perubahan belum disimpan tidak hilang saat pindah draft', (tester) async {
     final store = MemoryDraftStore()
       ..values['fixture'] = jsonEncode({'petani': 'Draft Lama'});
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await pickPetani(tester, 'uji', 'fx-pt-3');
     await newDraft(tester);
@@ -83,7 +84,7 @@ void main() {
   testWidgets('draft lama format tunggal dapat dimigrasi saat disimpan', (tester) async {
     final store = MemoryDraftStore()
       ..values['fixture'] = jsonEncode({'petani': 'Legacy'});
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     expect(tileValue(tester, 'petani'), 'Legacy');
     await saveForm(tester);
@@ -94,7 +95,7 @@ void main() {
 
   testWidgets('draft baru tidak menimpa draft lama dan keduanya bisa dibuka', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await pickPetani(tester, 'contoh a', 'fx-pt-1');
     await saveForm(tester);
@@ -108,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tileValue(tester, 'petani'), 'Petani Contoh A');
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await openDrafts(tester);
     expect(find.descendant(of: find.byKey(const Key('draft-1')), matching: find.text('Petani Contoh B')), findsOneWidget);
@@ -144,7 +145,7 @@ void main() {
 
   testWidgets('titik segaris tetap catatan draft tanpa geometri dengan peringatan', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setPolygon(tester, '117,2\n118,2\n119,2');
     await saveForm(tester);
@@ -156,7 +157,7 @@ void main() {
 
   testWidgets('simpan titik valid menyimpan ring geometri bersama draft', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setPolygon(tester, '117,2\n118,2\n117,3');
     await saveForm(tester);
@@ -166,7 +167,7 @@ void main() {
 
   testWidgets('titik invalid tetap jadi catatan draft tanpa geometri', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await setPolygon(tester, '117,2\ninvalid');
     await saveForm(tester);
@@ -178,14 +179,14 @@ void main() {
 
   testWidgets('draft polygon teks lokal bertahan setelah form dibuka ulang', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     const vertices = '117.0,2.0\n117.1,2.0\n117.0,2.1';
     await setPolygon(tester, vertices);
     await saveForm(tester);
     expect(firstSavedDraft(store.values['fixture']!).polygonInput, vertices);
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await goStep(tester, 2);
     await tester.tap(find.byKey(const Key('toggleCoords')));
@@ -194,14 +195,14 @@ void main() {
   });
 
   testWidgets('gagal baca draft tetap menampilkan form dengan pesan jelas', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: FailingDraftStore())));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: FailingDraftStore())));
     await tester.pumpAndSettle();
     expect(find.text('Draft tidak bisa dibaca di perangkat ini'), findsOneWidget);
     expect(find.byKey(const Key('petani')), findsOneWidget);
   });
 
   testWidgets('gagal tulis tidak mengaku draft tersimpan', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: FailingDraftStore())));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: FailingDraftStore())));
     await tester.pumpAndSettle();
     await saveForm(tester);
     expect(find.text('Gagal menyimpan draft di perangkat'), findsOneWidget);
@@ -228,7 +229,7 @@ void main() {
 
   testWidgets('draft rusak tidak membuat layar crash', (tester) async {
     final store = MemoryDraftStore()..values['fixture'] = '{broken-json';
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     expect(find.text('Draft tidak bisa dibaca di perangkat ini'), findsOneWidget);
     expect(find.byKey(const Key('petani')), findsOneWidget);
@@ -255,7 +256,7 @@ void main() {
 
   testWidgets('draft parsial boleh disimpan tanpa dikirim ke server', (tester) async {
     final store = MemoryDraftStore();
-    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', store: store)));
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(owner: 'fixture', location: const NoGps(), store: store)));
     await tester.pumpAndSettle();
     await pickPetani(tester, 'contoh a', 'fx-pt-1');
     await saveForm(tester);
