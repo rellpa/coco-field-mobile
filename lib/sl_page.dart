@@ -160,6 +160,7 @@ class SlPageState extends State<SlPage> {
   }
 
   List<String> _errors(SlDraft d) => slValidate(date: d.date, streamId: d.streamId, topicId: d.topicId,
+      topicIds: d.modules,
       kampung: d.kampung, facIds: d.facIds, passing: _master?.passing, parts: d.parts, nFiles: d.files.length,
       notes: d.notes, today: _today);
 
@@ -307,7 +308,8 @@ class SlPageState extends State<SlPage> {
   Widget _section(String t) => Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
       child: Text(t, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: KC.text2)));
 
-  Widget _note(String t, {bool bad = false}) => Container(
+  Widget _note(String t, {bool bad = false, String? warnKey}) => Container(
+    key: warnKey == null ? null : Key(warnKey),
     margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(color: bad ? KC.errorSoft : KC.greenSoft, borderRadius: BorderRadius.circular(12)),
@@ -320,7 +322,9 @@ class SlPageState extends State<SlPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(children: [
-          Expanded(child: Text(d.topicLabel.isEmpty ? 'Sekolah Lapang' : d.topicLabel,
+          Expanded(child: Text(d.topicLabels.isEmpty
+                  ? (d.topicLabel.isEmpty ? 'Sekolah Lapang' : d.topicLabel)
+                  : (d.topicLabels.length == 1 ? d.topicLabels.first : '${d.topicLabels.first} +${d.topicLabels.length - 1} modul'),
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: KC.text))),
           Pill(switch (d.state) {
@@ -347,7 +351,8 @@ class SlPageState extends State<SlPage> {
 
   Widget _form(SlDraft d) {
     final m = _master;
-    final topics = m == null ? <SlTopic>[] : m.topicsFor(d.streamId, keepId: d.topicId);
+    final keep = d.modules.toSet();
+    final topics = m == null ? <SlTopic>[] : m.topicsFor(d.streamId, keepIds: keep);
     final passing = m?.passing;
     final pages = (d.parts.length / ptsPage).ceil();
     if (pages > 0 && _page >= pages) _page = pages - 1;
@@ -355,7 +360,10 @@ class SlPageState extends State<SlPage> {
     final shown = d.parts.sublist(start.clamp(0, d.parts.length), (start + ptsPage).clamp(0, d.parts.length));
     final locked = d.state == 'SENT';
     final kampungItems = [for (final k in widget.kampungs) if (k.trim().isNotEmpty) k];
-    final warn = slWarnings(streamCode: d.streamCode, parts: d.parts);
+    final warn = [
+      ...slModuleWarnings(cross: m?.modulesCrossStream(d.modules, d.streamId) ?? const []),
+      ...slWarnings(streamCode: d.streamCode, parts: d.parts),
+    ];
 
     return ListView(children: [
       Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 0), child: Row(children: [
@@ -365,7 +373,7 @@ class SlPageState extends State<SlPage> {
       if (locked) _note('Catatan ini sudah terkirim. Kalau ada yang salah, batalkan (VOID) lewat web lalu catat ulang.'),
       if (_err.isNotEmpty) _note(_err, bad: true),
       if (_msg.isNotEmpty) _note(_msg),
-      if (warn.isNotEmpty) _note(warn.take(3).join('\n')),
+      if (warn.isNotEmpty) _note(warn.take(4).join('\n'), warnKey: 'slWarn'),
 
       // Kegiatan
       FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -382,29 +390,47 @@ class SlPageState extends State<SlPage> {
               d.streamId = v;
               final s = m?.streams.where((x) => x.id == v).firstOrNull;
               d.streamCode = s?.code ?? '';
-              final ts = m!.topicsFor(v, keepId: d.topicId);
-              if (!ts.any((t) => t.id == d.topicId)) {
-                d.topicId = '';
-                d.topicLabel = '';
+              // Bundle stream baru jadi pilihan awal (K6/K10). Modul pilihan lama yang tidak ada di
+              // bundle baru dibuang supaya tidak ada modul "hantu" dari stream sebelumnya.
+              final own = m!.bundleOwn(v);
+              if (own.isNotEmpty) {
+                d.setModules(own);
+              } else {
+                d.setModules(const []);
               }
             }),
           ),
         ]),
         FieldBlock(children: [
-          const FieldLabel('Topik', required: true),
-          KDropdown<String>(
-            key: const Key('slTopic'),
-            value: d.topicId.isEmpty ? null : d.topicId,
-            hint: d.streamId.isEmpty ? 'Pilih stream dulu' : 'Pilih topik',
-            enabled: !locked && d.streamId.isNotEmpty && topics.isNotEmpty,
-            items: [for (final t in topics) (t.id, t.label)],
-            onChanged: (v) => _set(() {
-              d.topicId = v;
-              d.topicLabel = topics.where((t) => t.id == v).firstOrNull?.label ?? '';
-            }),
+          FieldLabel('Modul sesi', required: true),
+          KModulePicker(
+            key: const Key('slModules'),
+            picked: d.modules,
+            streamId: d.streamId,
+            topics: topics,
+            locked: locked,
+            onChanged: (ids) => _set(() => d.setModules([for (final id in ids) ?_topicById(topics, id)])),
           ),
-          Hint(topics.isEmpty && d.streamId.isNotEmpty
-              ? 'Belum ada topik untuk stream ini. Tambah di web (Master topik SL).' : ''),
+          // Bundle stream (K6): modul milik stream ini + modul umum, terpilih otomatis saat stream dipilih.
+          if (!locked && d.streamId.isNotEmpty && topics.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(spacing: 8, runSpacing: 6, children: [
+                ActionChip(
+                  key: const Key('slUseBundle'),
+                  label: const Text('Pakai bundle saja'),
+                  visualDensity: VisualDensity.compact,
+                  avatar: const Icon(Icons.download_done, size: 16),
+                  onPressed: () => _set(() => d.setModules(m!.bundleOwn(d.streamId))),
+                ),
+              ]),
+            ),
+          Hint(d.streamId.isEmpty
+              ? 'Pilih stream dulu.'
+              : 'Bundle stream ini: ${m?.bundleOwn(d.streamId).map((t) => t.label).join(', ') ?? '-'}. '
+                  'Modul umum boleh ditambah bila memang diajarkan.'),
+          if (topics.isEmpty && d.streamId.isNotEmpty)
+            const Hint('Belum ada modul untuk stream ini. Tambah di web (Master topik SL).'),
         ]),
         FieldBlock(children: [
           const FieldLabel('Tanggal pelaksanaan', required: true),
@@ -722,5 +748,74 @@ class _FacPickSheetState extends State<_FacPickSheet> {
               ListTile(key: Key('slFac_${rows[i].id}'), dense: true, title: Text(rows[i].name),
                   onTap: () => Navigator.pop(context, rows[i])))),
     ]));
+  }
+}
+/// Cari modul berdasarkan id (label bisa kosong bila modul sudah nonaktif di master).
+SlTopic? _topicById(List<SlTopic> topics, String id) {
+  for (final t in topics) {
+    if (t.id == id) return t;
+  }
+  return null;
+}
+
+/// Pemilih modul sesi (multi) — doc 151 K1/K6.
+///
+/// Kenapa bukan dropdown biasa: web mengizinkan satu sesi mengajarkan beberapa modul, dan modul yang
+/// dipilih menentukan ceklis kelulusan Petani (K2/K7). Tombol simpan tetap satu, tapi petugas harus
+/// bisa melihat seluruh modul yang diajarkan sekaligus — bukan satu per satu.
+class KModulePicker extends StatelessWidget {
+  const KModulePicker({super.key, required this.picked, required this.streamId, required this.topics,
+      required this.onChanged, this.locked = false});
+
+  final List<String> picked;
+  final String streamId;
+  final List<SlTopic> topics;
+  final ValueChanged<List<String>> onChanged;
+  final bool locked;
+
+  SlTopic? _find(String id) {
+    for (final t in topics) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (topics.isEmpty) {
+      return Text(streamId.isEmpty ? 'Pilih stream dulu.' : 'Belum ada modul.',
+          style: const TextStyle(fontSize: 13, color: KC.muted));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final t in topics)
+        InkWell(
+          key: Key('slMod-${t.id}'),
+          onTap: locked ? null : () {
+            final next = [...picked];
+            next.contains(t.id) ? next.remove(t.id) : next.add(t.id);
+            onChanged(next);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Row(children: [
+              Icon(picked.contains(t.id) ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 20, color: picked.contains(t.id) ? KC.green : KC.faint),
+              const SizedBox(width: 10),
+              Expanded(child: Text(t.label, style: const TextStyle(fontSize: 14.5))),
+              // Modul stream lain ditandai di sini juga, bukan hanya lewat peringatan di atas form.
+              if (t.streamId != null && streamId.isNotEmpty && t.streamId != streamId)
+                const Text('stream lain', style: TextStyle(fontSize: 11, color: KC.warn)),
+            ]),
+          ),
+        ),
+      if (picked.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('${picked.length} modul: '
+              '${[for (final id in picked) _find(id)?.label ?? id].join(', ')}',
+              key: const Key('slModSummary'),
+              style: const TextStyle(fontSize: 12.5, color: KC.text2)),
+        ),
+    ]);
   }
 }

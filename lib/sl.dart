@@ -114,10 +114,41 @@ class SlMaster {
   final List<SlFac> fac;
 
   /// Topik yang berlaku untuk stream terpilih (web slTopicsFor).
-  List<SlTopic> topicsFor(String streamId, {String keepId = ''}) =>
-      [for (final t in topics) if (t.id == keepId || (t.active && (t.streamId == null || t.streamId == streamId))) t]
-        ..sort((a, b) => a.sort != b.sort ? a.sort - b.sort : a.label.compareTo(b.label));
+  ///
+  /// `keepIds` = modul yang sudah dipilih petugas: tetap ditampilkan walau stream berganti, supaya
+  /// pilihannya tidak hilang diam-diam saat stream diubah (kasus K6: modul lintas stream).
+  List<SlTopic> topicsFor(String streamId, {String keepId = '', Set<String> keepIds = const {}}) => [
+        for (final t in topics)
+          if (t.id == keepId ||
+              keepIds.contains(t.id) ||
+              (t.active && (t.streamId == null || t.streamId == streamId)))
+            t
+      ]..sort((a, b) => a.sort != b.sort ? a.sort - b.sort : a.label.compareTo(b.label));
 
+  /// Modul milik stream itu sendiri (web `slBundleOwn`) — pilihan awal saat stream dipilih.
+  List<SlTopic> bundleOwn(String streamId) => [
+        for (final t in topics)
+          if (t.active && streamId.isNotEmpty && t.streamId == streamId) t
+      ]..sort((a, b) => a.sort != b.sort ? a.sort - b.sort : a.label.compareTo(b.label));
+
+  /// Bundle stream = modul milik stream + modul umum (web `slBundleSet`).
+  List<SlTopic> bundleSet(String streamId) => [
+        for (final t in topics)
+          if (t.active && (t.streamId == null || t.streamId == streamId)) t
+      ];
+
+  /// Nama modul yang diambil dari stream lain (inti peringatan K6). Tidak memblokir.
+  List<SlTopic> modulesCrossStream(List<String> ids, String streamId) {
+    final out = <SlTopic>[];
+    for (final id in ids) {
+      for (final t in topics) {
+        if (t.id == id && t.streamId != null && t.streamId != streamId) out.add(t);
+      }
+    }
+    return out;
+  }
+
+  /// Tandai `keepIds` supaya modul terpilih tetap muncul walau stream berganti.
   Map<String, dynamic> toJson() => {
     'fetchedAt': fetchedAt, 'passing': passing,
     'streams': [for (final s in streams) s.toJson()],
@@ -174,15 +205,23 @@ class SlPart {
 /// Draft SL di HP.
 class SlDraft {
   SlDraft({required this.id, required this.date, this.streamId = '', this.streamCode = '', this.topicId = '',
-      this.topicLabel = '', this.kampung = '', this.notes = '', List<String>? facIds, List<String>? facNames,
+      this.topicLabel = '', List<String>? topicIds, List<String>? topicLabels, this.kampung = '',
+      this.notes = '', List<String>? facIds, List<String>? facNames,
       List<SlPart>? parts, List<EvidenceFile>? files, this.state = 'DRAFT', required this.at, this.error = ''})
-      : facIds = facIds ?? <String>[], facNames = facNames ?? <String>[], parts = parts ?? <SlPart>[],
+      : topicIds = topicIds ?? <String>[],
+        topicLabels = topicLabels ?? <String>[],
+        facIds = facIds ?? <String>[], facNames = facNames ?? <String>[], parts = parts ?? <SlPart>[],
         files = files ?? <EvidenceFile>[];
 
   final String id;
   /// Tanggal pelaksanaan (yyyy-MM-dd).
   String date;
-  String streamId, streamCode, topicId, topicLabel;
+  String streamId, streamCode;
+  /// Modul utama = modul PERTAMA. Tetap diisi supaya `sl_event.topicId` dan W-SL-EV tidak berubah
+  /// (doc 151 F2: "sl_event.topicId tetap diisi modul pertama").
+  String topicId, topicLabel;
+  /// Semua modul yang diajarkan di sesi ini (K1: 1 sesi boleh banyak modul).
+  List<String> topicIds, topicLabels;
   /// Nama kampung pelaksanaan (server: location_text).
   String kampung;
   String notes;
@@ -197,7 +236,8 @@ class SlDraft {
   SlDraft clone() => SlDraft.fromJson(toJson())!;
 
   Map<String, dynamic> toJson() => {'id': id, 'date': date, 'streamId': streamId, 'streamCode': streamCode,
-      'topicId': topicId, 'topicLabel': topicLabel, 'kampung': kampung, 'notes': notes, 'facIds': facIds,
+      'topicId': topicId, 'topicLabel': topicLabel, 'topicIds': topicIds, 'topicLabels': topicLabels,
+      'kampung': kampung, 'notes': notes, 'facIds': facIds,
       'facNames': facNames, 'parts': [for (final p in parts) p.toJson()],
       'files': [for (final f in files) f.toJson()], 'state': state, 'at': at, 'error': error};
 
@@ -206,14 +246,33 @@ class SlDraft {
     List<String> strs(Object? v) => [for (final x in (v is List ? v : const [])) '$x'];
     return SlDraft(id: '${j['id']}', date: '${j['date'] ?? ''}', streamId: '${j['streamId'] ?? ''}',
         streamCode: '${j['streamCode'] ?? ''}', topicId: '${j['topicId'] ?? ''}',
-        topicLabel: '${j['topicLabel'] ?? ''}', kampung: '${j['kampung'] ?? ''}', notes: '${j['notes'] ?? ''}',
+        topicLabel: '${j['topicLabel'] ?? ''}', topicIds: strs(j['topicIds']), topicLabels: strs(j['topicLabels']),
+        kampung: '${j['kampung'] ?? ''}', notes: '${j['notes'] ?? ''}',
         facIds: strs(j['facIds']), facNames: strs(j['facNames']),
         parts: [for (final x in (j['parts'] as List? ?? const [])) ?SlPart.fromJson(x)],
         files: [for (final x in (j['files'] as List? ?? const [])) ?EvidenceFile.fromJson(x)],
         state: '${j['state'] ?? 'DRAFT'}', at: '${j['at'] ?? ''}', error: '${j['error'] ?? ''}');
   }
 
+  /// Modul terpilih. Draft lama (sebelum K1) hanya punya `topicId`: tetap dibaca sebagai satu modul.
+  List<String> get modules {
+    final ids = [for (final x in topicIds) if (x.isNotEmpty) x];
+    if (ids.isEmpty && topicId.isNotEmpty) return [topicId];
+    return ids;
+  }
+
+  /// Set modul + label, sekaligus menjaga `topicId`/`topicLabel` = modul pertama (lihat komentar field).
+  void setModules(List<SlTopic> picked) {
+    topicIds = [for (final t in picked) t.id];
+    topicLabels = [for (final t in picked) t.label];
+    topicId = picked.isEmpty ? '' : picked.first.id;
+    topicLabel = picked.isEmpty ? '' : picked.first.label;
+  }
+
   /// Payload `mobile_submission` kind SL. Kunci = yang dibaca apply workflow.
+  ///
+  /// `topik_ids` = daftar modul sesi (doc 151 K1). `topic_id` tetap modul PERTAMA supaya W-SL-EV
+  /// dan `sl_event.topicId` tidak berubah arti.
   Map<String, dynamic> payload(Map<String, Map<String, dynamic>> uploaded,
       {required int userId, required String username}) => {
     'kind': 'SL',
@@ -223,6 +282,8 @@ class SlDraft {
     'stream_code': streamCode,
     'topic_id': topicId,
     'topic_label': topicLabel,
+    'topik_ids': modules,
+    'topik_labels': topicLabels,
     'kampung': kampung.trim(),
     'catatan': notes.trim(),
     'fasilitator': [for (var i = 0; i < facIds.length; i++) {'id': facIds[i], 'nama': i < facNames.length ? facNames[i] : ''}],
@@ -238,12 +299,15 @@ class SlDraft {
 }
 
 /// Cek form sebelum kirim (port slValidate target SAVED). Kosong = lolos.
+///
+/// `topicId` = modul pertama (kompatibilitas W-SL-EV); `topicIds` = daftar modul sesi (K1).
 List<String> slValidate({required String date, required String streamId, required String topicId,
     required String kampung, required List<String> facIds, required num? passing, required List<SlPart> parts,
-    required int nFiles, String notes = '', String today = ''}) {
+    required int nFiles, String notes = '', String today = '', List<String> topicIds = const []}) {
   final e = <String>[];
+  final mods = [for (final x in topicIds) if (x.isNotEmpty) x];
   if (streamId.isEmpty) e.add('Stream utama wajib dipilih.');
-  if (topicId.isEmpty) e.add('Topik wajib dipilih.');
+  if (mods.isEmpty && topicId.isEmpty) e.add('Topik wajib dipilih.');
   if (date.trim().isEmpty) {
     e.add('Tanggal pelaksanaan wajib diisi.');
   } else if (today.isNotEmpty && date.compareTo(today) > 0) {
@@ -282,6 +346,17 @@ List<String> slWarnings({required String streamCode, required List<SlPart> parts
   }
   return w;
 }
+
+/// Peringatan modul di luar bundle stream (doc 151 K6). Tidak memblokir simpan/pengajuan.
+///
+/// Owner memilih modul stream lain secara sadar; yang penting dia tahu bahwa kelulusan Petani
+/// mengikuti daftar modul sesi (K2/K7), bukan bundle stream.
+List<String> slModuleWarnings({required List<SlTopic> cross}) => cross.isEmpty
+    ? const []
+    : [
+        'Modul dari stream lain dipilih: ${cross.map((t) => t.label).join(', ')}. '
+            'Kelulusan Petani ikut daftar modul sesi, bukan bundle stream — pastikan memang disengaja.'
+      ];
 
 /// Pelanggaran catatan event (dipakai form).
 String slNotesErr(String notes) => notes.length > slNoteMax ? 'Catatan kegiatan maksimal $slNoteMax karakter.' : '';
