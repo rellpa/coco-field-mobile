@@ -14,6 +14,7 @@ import 'monev.dart';
 import 'monev_dev.dart';
 import 'monev_dev_page.dart';
 import 'monev_ext.dart';
+import 'modul_pick_page.dart';
 import 'polygon_editor.dart' show GeolocatorSource, LocationSource;
 import 'server.dart';
 import 'session.dart';
@@ -26,9 +27,12 @@ class MonevPage extends StatefulWidget {
   const MonevPage({super.key, required this.store, required this.user, required this.kebun, this.gap, this.api,
       this.submit, this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_monev'), this.now, this.location = const GeolocatorSource(),
-      this.mapTiles = true, this.task, this.kebunId, this.userId, this.onBundleAbsorbed});
+      this.mapTiles = true, this.task, this.kebunId, this.section, this.userId, this.onBundleAbsorbed});
   /// Dari Peta kebun: buka kunjungan hari ini untuk kebun ini (draft yang sama dibuka lagi).
   final String? kebunId;
+  /// Modul yang dipilih petugas (mis. `lt`). Owner 2026-11-18: pilihan modul harus BENAR-BENAR
+  /// membuka modul itu, bukan jatuh ke bagian pertama.
+  final String? section;
   /// Bundel kebun baru: kalau kebunnya `bd-…`, bagian diserap ke bundel, bukan dikirim ke server.
   final int? userId;
   /// Dipanggil setelah satu bagian diserap ke bundel.
@@ -100,10 +104,25 @@ class _MonevPageState extends State<MonevPage> {
     // sendiri, jadi tanpa ini alasan penolakan hilang dan user hanya melihat daftar kosong.
     var targetErr = '';
     if (widget.task != null && mounted) {
-      await _fromTask(widget.task!);
+      // Wrapper: modul selesai → tutup pembungkus, pemanggil (hub / Peta kebun) terlihat lagi.
+      final r = await _draftFor(widget.task!.kebunId, widget.task!.date, widget.task!.sections);
+      if (r.draft != null && mounted) {
+        final done = await _open(r.draft!, only: widget.section);
+        if (done && _wrapper && mounted) {
+          Navigator.pop(context, true);
+          return;
+        }
+      }
       targetErr = _err;
     } else if (widget.kebunId != null && mounted) {
-      await _fromTask((kebunId: widget.kebunId!, sections: const [], date: _today));
+      final r = await _draftFor(widget.kebunId!, _today, const []);
+      if (r.draft != null && mounted) {
+        final done = await _open(r.draft!, only: widget.section);
+        if (done && _wrapper && mounted) {
+          Navigator.pop(context, true);
+          return;
+        }
+      }
       targetErr = _err;
     }
     if (mounted) setState(() => _opening = false);
@@ -113,8 +132,21 @@ class _MonevPageState extends State<MonevPage> {
   }
 
   /// web openMonev({kebunId, presets, date}): bagian = preset task ∩ bagian stream kebun yang didukung HP.
-  Future<void> _fromTask(({String kebunId, List<String> sections, String date}) t) async {
-    final k = widget.kebun.where((x) => x.id == t.kebunId).firstOrNull;
+  ///
+  /// [section] = modul yang dipilih petugas. Bila kosong, dipakai `widget.section` (jalur dari hub
+  /// kunjungan lewat rute halaman).
+  /// Modul req/yield butuh baris awal supaya bisa diisi. Sama persis dengan perilaku chip
+  /// "Bagian yang diisi", jadi modul tunggal tidak terasa berbeda dari alur lama.
+  void _initRows(MonevDraft d, String? sec) {
+    if (sec == null || sec.isEmpty) return;
+    if (sec == 'req' && d.req.isEmpty) d.req = [MonevReq()];
+    if (sec == 'yield' && d.yld.isEmpty && _master != null) d.yld = [monevNewYield(_master!, d.date)];
+  }
+
+  Future<({MonevDraft? draft, String? err})> _draftFor(String kebunId, String date, List<String> preset,
+      {String? section}) async {
+    final sec = section ?? widget.section;
+    final k = widget.kebun.where((x) => x.id == kebunId).firstOrNull;
     final m = _master;
     final why = k == null ? 'Kebun ini belum ada di data Monev HP. Perbarui data di beranda saat ada sinyal.'
         : !_canMonev ? 'Peran Anda hanya bisa melihat Monev.'
@@ -122,19 +154,60 @@ class _MonevPageState extends State<MonevPage> {
         ? (m.team == null ? 'Anda belum masuk tim stream.' : 'Kebun task ini di luar stream tim Anda.') : '';
     if (why.isNotEmpty) {
       setState(() => _err = why);
-      return;
+      return (draft: null, err: why);
     }
+    // Setelah gerbang di atas, kebun dijamin ada.
+    final kb = k!;
     // draft yang sama (kebun + tanggal, belum terkirim) dibuka lagi, bukan dobel
-    final old = _drafts.where((d) => d.kebunId == k!.id && d.date == t.date && (d.state == 'DRAFT' || d.state == 'REJECTED')).firstOrNull;
-    if (old != null) return _open(old);
-    final d = MonevDraft.create(k!, today: _today, gapVersion: widget.gap?.versionNo ?? 0);
-    if (t.date.isNotEmpty && t.date.compareTo(_today) <= 0) d.date = d.lp.date = d.lt.date = d.vt.date = t.date;
-    final ok = [for (final s in k.avail) if (monevSupported.contains(s) && (s != 'gap' || widget.gap != null)) s];
-    final pre = {for (final s in t.sections) if (ok.contains(s)) s};
-    d.sections = pre.isNotEmpty ? pre : ok.take(1).toSet();
-    final miss = [for (final s in t.sections) if (!ok.contains(s)) monevSecLabel[s] ?? s];
+    final old = _drafts.where((d) => d.kebunId == kb.id && d.date == date && (d.state == 'DRAFT' || d.state == 'REJECTED')).firstOrNull;
+    if (old != null) {
+      // Owner 2026-11-18: draft hari itu mungkin sudah berisi bagian LAIN. Modul yang dipilih harus
+      // DITAMBAHKAN ke bagian aktif, bukan mengabaikan draft lama dan bukan menghapus isinya.
+      if (sec != null && sec.isNotEmpty && !old.sections.contains(sec)) {
+        final okOld = [for (final s in kb.avail) if (monevSupported.contains(s) && (s != 'gap' || widget.gap != null)) s];
+        if (!okOld.contains(sec)) {
+          final msg = !(kb.avail.contains(sec))
+              ? 'Bagian ${monevSecLabel[sec] ?? sec} tidak ada untuk stream ${kb.stream}.'
+              : 'Bagian ${monevSecLabel[sec] ?? sec} belum bisa diisi dari HP. Isi lewat web dulu.';
+          setState(() => _err = msg);
+          return (draft: null, err: msg);
+        }
+        old.sections = {...old.sections, sec};
+        _initRows(old, sec);
+        await _save(old);
+      } else {
+        _initRows(old, sec);
+      }
+      return (draft: old, err: null);
+    }
+    final d = MonevDraft.create(kb, today: _today, gapVersion: widget.gap?.versionNo ?? 0);
+    if (date.isNotEmpty && date.compareTo(_today) <= 0) d.date = d.lp.date = d.lt.date = d.vt.date = date;
+    final ok = [for (final s in kb.avail) if (monevSupported.contains(s) && (s != 'gap' || widget.gap != null)) s];
+    final pre = {for (final s in preset) if (ok.contains(s)) s};
+    // Owner 2026-11-18: modul yang dipilih petugas di hub MENENTUKAN bagian yang dibuka.
+    // Sebelumnya `pre` dari hub selalu kosong (`sections: const []`) lalu jatuh ke `ok.take(1)`,
+    // jadi tap "Lubang tanam" membuka "Persiapan lahan". Pilihan petugas dibuang di sini.
+    if (sec != null && sec.isNotEmpty) {
+      if (ok.contains(sec)) {
+        d.sections = {sec};
+        _initRows(d, sec);
+      } else {
+        // Bagian ini tidak tersedia untuk kebun/stream ini. Beri tahu apa adanya, jangan diam-diam
+        // membuka bagian lain — itu yang bikin petugas mengira pilihannya diabaikan.
+        final whyNot = !(kb.avail.contains(sec))
+            ? 'Bagian ${monevSecLabel[sec] ?? sec} tidak ada untuk stream ${kb.stream}.'
+            : !monevSupported.contains(sec)
+                ? 'Bagian ${monevSecLabel[sec] ?? sec} belum bisa diisi dari HP. Isi lewat web dulu.'
+                : 'Bagian ${monevSecLabel[sec] ?? sec} butuh paket GAP yang belum ada di HP.';
+        setState(() => _err = whyNot);
+        return (draft: null, err: whyNot);
+      }
+    } else {
+      d.sections = pre.isNotEmpty ? pre : ok.take(1).toSet();
+    }
+    final miss = [for (final s in preset) if (!ok.contains(s)) monevSecLabel[s] ?? s];
     if (miss.isNotEmpty) setState(() => _msg = 'Bagian ${miss.join(', ')} tidak tersedia di HP untuk kebun ini.');
-    await _open(d);
+    return (draft: d, err: null);
   }
 
   /// Unduh master (item/satuan/produk/tim) lalu kirim antrean. Gagal jaringan: pakai data HP.
@@ -288,7 +361,11 @@ class _MonevPageState extends State<MonevPage> {
     return _ms.readDev(kebunId);
   }
 
-  Future<void> _open(MonevDraft d) async {
+  /// Wrapper mode: halaman ini dibuka HANYA untuk membungkus form satu kebun (dari Peta kebun atau
+  /// hub kunjungan). Setelah form selesai, pembungkusnya ditutup supaya pemanggil terlihat lagi.
+  bool get _wrapper => widget.task == null && widget.kebunId != null;
+
+  Future<bool> _open(MonevDraft d, {String? only}) async {
     final k = widget.kebun.where((x) => x.id == d.kebunId).firstOrNull;
     final ro = d.state == 'SENT' || d.state == 'QUEUED';
     final kx = ro ? await _ms.readKebun(d.kebunId) : await _kebunExt(d.kebunId);
@@ -296,14 +373,17 @@ class _MonevPageState extends State<MonevPage> {
     // diambil untuk stream apa pun yang punya bagian lp/lt/vt — bukan hanya DEVELOPMENT.
     final needDev = d.sections.any((s) => s == 'lp' || s == 'lt' || s == 'vt') || d.stream == 'DEVELOPMENT';
     final dev = !needDev ? null : ro ? await _ms.readDev(d.kebunId) : await _devMeta(d.kebunId);
-    if (!mounted) return;
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevForm(
+    if (!mounted) return false;
+    final done = await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevForm(
       draft: d, kebun: k, master: _master, gap: widget.gap, today: _today, user: widget.user, ext: _ext, kx: kx, dev: dev,
       location: widget.location, mapTiles: widget.mapTiles, neighbors: _neighbors,
       picker: widget.picker, evidenceStore: widget.evidenceStore, onSave: _save,
       onSubmit: widget.submit == null ? null : _submit, onDelete: _delete,
+      // Modul tunggal: dari hub kunjungan, petugas sudah memilih satu modul.
+      only: only,
     )));
-    if (mounted) setState(() {});
+    if (!mounted) return false;
+    return done == true;
   }
 
   Future<void> _new() async {
@@ -322,9 +402,37 @@ class _MonevPageState extends State<MonevPage> {
     );
     final k = widget.kebun.where((x) => x.id == id).firstOrNull;
     if (k == null || !mounted) return;
-    final d = MonevDraft.create(k, today: _today, gapVersion: widget.gap?.versionNo ?? 0);
-    d.sections = {for (final s in k.avail) if (monevSupported.contains(s) && (s != 'gap' || widget.gap != null)) s}.take(1).toSet();
-    await _open(d);
+
+    // Owner 2026-11-18: modul dipilih SEBELUM form, bukan lewat chip di dalam form. Kalau tidak,
+    // petugas memilih bagian lalu diminta memilih lagi hal yang sama — dan pilihannya hilang di
+    // tengah jalan (form selalu jatuh ke bagian pertama).
+    final ok = [for (final s in k.avail) if (monevSupported.contains(s) && (s != 'gap' || widget.gap != null)) s];
+    if (ok.isEmpty) {
+      setState(() => _err = 'Belum ada modul yang bisa diisi dari HP untuk kebun ini.');
+      return;
+    }
+    final sudah = _drafts
+        .where((d) => d.kebunId == k.id && d.date == _today && (d.state == 'DRAFT' || d.state == 'REJECTED'))
+        .expand((d) => d.sections)
+        .toSet();
+    final pick = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => ModulPickPage(
+      title: 'Mau isi modul apa?',
+      subtitle: '${k.label} · ${k.stream}',
+      items: [
+        for (final s in ok)
+          ModulPick(key: s, filled: sudah.contains(s), note: sudah.contains(s) ? 'Sudah ada isinya hari ini · tap untuk lanjut' : 'Belum diisi hari ini'),
+        for (final s in k.avail)
+          if (!monevSupported.contains(s))
+            ModulPick(key: s, disabled: true, note: 'Diisi lewat web'),
+      ],
+    )));
+    if (pick == null || !mounted) return;
+    final r = await _draftFor(k.id, _today, const [], section: pick);
+    if (r.draft == null || !mounted) return;
+    final done = await _open(r.draft!, only: pick);
+    // Kunjungan baru dari Home: begitu modul selesai, langsung tawarkan modul berikutnya —
+    // pemilihan modul ini memang pintu masuknya, jadi tidak perlu kembali ke daftar lalu "Kunjungan baru".
+    if (done && mounted) setState(() {});
   }
 
   @override
@@ -435,7 +543,11 @@ class MonevForm extends StatefulWidget {
   const MonevForm({super.key, required this.draft, required this.kebun, required this.master, required this.gap,
       required this.today, required this.user, required this.picker, required this.evidenceStore, required this.onSave,
       required this.onSubmit, required this.onDelete, this.ext, this.kx, this.dev, this.location = const GeolocatorSource(),
-      this.mapTiles = true, this.neighbors = const []});
+      this.mapTiles = true, this.neighbors = const [], this.only});
+  /// Modul tunggal yang dibuka (mis. `lt`). Bila diisi: hanya bagian ini yang ditampilkan, tanpa
+  /// langkah "Umum", tanpa stepper, tanpa chip "Bagian yang diisi" — karena petugas sudah memilih
+  /// modulnya di hub kunjungan (owner 2026-11-18).
+  final String? only;
   /// Boundary kebun lain (peta lubang tanam).
   final List<KebunGeo> neighbors;
   /// Data LP/LT/VT kebun Development (P1d).
@@ -473,6 +585,12 @@ class _MonevFormState extends State<MonevForm> {
   Map<String, String> get _errs => monevValidate(d, widget.today, params: _params, minFill: _pkg?.formula.minFill ?? 0,
       gapVersion: d.gapVersion, master: widget.master, ext: widget.ext, kx: widget.kx, dev: widget.dev);
 
+  /// Modul tunggal (dari hub kunjungan): hanya bagian yang dipilih, tanpa "Umum" dan tanpa stepper.
+  ///
+  /// Kenapa tanpa "Umum": tanggal mengikuti tanggal kunjungan (sudah ditentukan saat modul dibuka) dan
+  /// catatan ikut ke modulnya masing-masing — owner 2026-11-18: "tanggal + catatan ikut di tiap modul".
+  bool get _solo => widget.only != null && widget.only!.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -485,6 +603,21 @@ class _MonevFormState extends State<MonevForm> {
     setState(() { _busy = true; _msg = 'Menyimpan & mengecek lokasi…'; });
     await widget.onSave(d);
     if (mounted) setState(() { _busy = false; _msg = 'Draft tersimpan di HP'; });
+  }
+
+  /// Simpan modul lalu kembali. Validasi TIDAK memblokir: modul boleh disimpan setengah jadi dan
+  /// dilanjutkan nanti — sama seperti "Simpan draft" di layar lain. Yang menghalangi hanya pengajuan.
+  ///
+  /// Layar pemanggil (hub) memuat ulang status setelah ini, jadi petugas langsung melihat modulnya
+  /// berubah jadi "terisi" tanpa perlu menekan back sendiri.
+  Future<void> _soloDone() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onSave(d);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) setState(() { _busy = false; _msg = 'Gagal menyimpan di HP: $e'; });
+    }
   }
 
   Future<void> _send() async {
@@ -536,8 +669,13 @@ class _MonevFormState extends State<MonevForm> {
   }
 
   /// Langkah form: umum → bagian aktif (urutan web) → evidence & kirim.
-  List<String> get _steps => ['umum', for (final s in const ['gap', 'req', 'yield', 'dmp', 'vt', 'lt', 'lp', 'util'])
-      if (d.activeSections.contains(s)) s, 'kirim'];
+  ///
+  /// Mode modul tunggal (dari hub): hanya bagian itu + "kirim". Tidak ada "umum" (tanggal & catatan
+  /// sudah ikut ke modulnya) dan tidak ada bagian lain — pilihan petugas di hub menentukan isi form.
+  List<String> get _steps => _solo
+      ? [widget.only!]
+      : ['umum', for (final s in const ['gap', 'req', 'yield', 'dmp', 'vt', 'lt', 'lp', 'util'])
+          if (d.activeSections.contains(s)) s, 'kirim'];
   static const _stepLabel = {
     'umum': 'Umum', 'gap': 'GAP', 'req': 'Bantuan', 'yield': 'Panen', 'dmp': 'Dampingan', 'vt': 'Tertanam',
     'lt': 'Lubang', 'lp': 'Lahan', 'util': 'Manfaat', 'kirim': 'Ajukan',
@@ -578,6 +716,30 @@ class _MonevFormState extends State<MonevForm> {
     final all = _errs;
     final e = _tried || _visited.contains(id) ? all : const <String, String>{};
     final last = _step == steps.length - 1;
+
+    /// Kepala modul tunggal: modul apa, kebun mana, tanggal berapa, dan catatannya.
+    /// Owner 2026-11-18: "tanggal + catatan ikut di tiap modul" — jadi keduanya ada di sini,
+    /// bukan di langkah "Umum" yang terpisah.
+    Widget soloHead() => FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text(monevSecLabel[widget.only] ?? widget.only!,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KC.text))),
+      ]),
+      const SizedBox(height: 2),
+      Text('${d.stream} · ${k?.label ?? d.kebunLabel}',
+          style: const TextStyle(fontSize: 12, color: KC.text2)),
+      const SizedBox(height: 12),
+      const FieldLabel('Tanggal', required: true),
+      KDateField(key: const Key('monevDate'), value: d.date, last: widget.today, enabled: !_ro,
+          onChanged: (v) => _set(() => d.date = v)),
+      if (e['date'] != null) Hint(e['date']!, color: KC.error),
+      const SizedBox(height: 12),
+      const FieldLabel('Catatan modul', optional: true),
+      TextFormField(key: const Key('monevNote'), initialValue: d.catatan, enabled: !_ro, minLines: 1, maxLines: 3,
+          maxLength: monevLen.catatan, onChanged: (v) => _set(() => d.catatan = v),
+          decoration: const InputDecoration(hintText: 'Catatan untuk modul ini')),
+    ]));
+
     Widget content() => switch (id) {
       'umum' => FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${d.stream} · ${k?.label ?? d.kebunLabel}', style: const TextStyle(fontSize: 12.5, color: KC.text2)),
@@ -624,14 +786,36 @@ class _MonevFormState extends State<MonevForm> {
       _ => Column(children: [_evidence(), _summary(all)]),
     };
     return Scaffold(
-      appBar: AppBar(title: Text(d.kebunLabel, overflow: TextOverflow.ellipsis), actions: [
+      appBar: AppBar(title: Text(_solo ? (monevSecLabel[widget.only] ?? d.kebunLabel) : d.kebunLabel,
+          overflow: TextOverflow.ellipsis), actions: [
         if (!_ro)
           IconButton(key: const Key('monevDelete'), tooltip: 'Hapus draft', icon: const Icon(Icons.delete_outline),
               onPressed: _busy ? null : () async { await widget.onDelete(d); if (context.mounted) Navigator.pop(context); }),
       ]),
       bottomNavigationBar: SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-        child: Row(children: [
+        // Mode modul tunggal: "Simpan & kembali" selalu ada, dan "Ajukan" hanya untuk kebun yang
+        // sudah terdaftar (bukan bundle). Untuk bundle, pengajuan tetap lewat hub — satu bundle, satu
+        // ACC — jadi tidak boleh ada tombol Ajukan yang mengirim setengah kunjungan.
+        child: _solo ? Row(children: [
+          Expanded(child: OutlinedButton(
+            key: const Key('monevSoloDone'),
+            onPressed: _busy ? null : _soloDone,
+            child: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Simpan & kembali', overflow: TextOverflow.ellipsis),
+          )),
+          if (!_ro && widget.onSubmit != null && !isBundleKebunId(d.kebunId)) ...[
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(
+              key: const Key('monevSend'),
+              onPressed: _busy ? null : _send,
+              child: _busy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Ajukan'),
+            )),
+          ],
+        ]) : Row(children: [
           if (_step > 0) ...[
             IconButton.outlined(key: const Key('monevBack'), tooltip: 'Kembali', onPressed: () => _go(_step - 1),
                 icon: const Icon(Icons.arrow_back)),
@@ -652,17 +836,24 @@ class _MonevFormState extends State<MonevForm> {
         ]),
       )),
       body: Column(children: [
-        KStepper(labels: [for (final s in steps) _stepLabel[s]!], ids: steps, current: _step, onTap: _go,
-            states: [for (final s in steps) _state(s, all)]),
-        const Divider(height: 1, color: KC.border2),
+        // Mode modul tunggal tidak menampilkan stepper: tidak ada langkah lain yang perlu ditunjukkan,
+        // dan stepper itulah yang membuat form terasa seperti wadah besar, bukan satu modul.
+        if (!_solo)
+          KStepper(labels: [for (final s in steps) _stepLabel[s]!], ids: steps, current: _step, onTap: _go,
+              states: [for (final s in steps) _state(s, all)]),
+        if (!_solo) const Divider(height: 1, color: KC.border2),
         Expanded(child: ListView(key: const Key('monevForm'), padding: const EdgeInsets.only(bottom: 24), children: [
           if (_ro) _note(d.state == 'SENT' ? 'Sudah terkirim dan diterapkan server. Perubahan lanjutan lewat web.'
               : 'Menunggu dikirim saat ada sinyal.', ok: d.state == 'SENT'),
           if (_serverErr.isNotEmpty) _note('Ditolak server: $_serverErr', bad: true, key: const Key('monevServerErr')),
           if (k == null) _note('Kebun ini tidak ada lagi di data HP. Draft tetap bisa dikirim; server memeriksa ulang.'),
           if (_msg.isNotEmpty) _note(_msg, key: const Key('monevFormMsg')),
-          if (d.geo != null && id == 'umum') _note(geoLabel(d.geo).text, ok: geoLabel(d.geo).ok, key: const Key('monevGeo')),
+          if (d.geo != null && (id == 'umum' || _solo)) _note(geoLabel(d.geo).text, ok: geoLabel(d.geo).ok, key: const Key('monevGeo')),
+          if (_solo) soloHead(),
           content(),
+          // Mode modul tunggal tidak punya langkah "kirim" terpisah, jadi evidence ada di layar yang
+          // sama. Tanpa ini foto tidak bisa ditambahkan sama sekali di mode modul.
+          if (_solo) _evidence(),
         ])),
       ]),
     );

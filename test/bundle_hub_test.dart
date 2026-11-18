@@ -38,6 +38,30 @@ Future<void> _pump(WidgetTester t, KebunBundle b,
 }
 
 void main() {
+  testWidgets('owner 2026-11-18: tap modul meneruskan modulnya, dan status berubah tanpa reload manual', (tester) async {
+    final b = _bundle();
+    final tapped = <String>[];
+    var fresh = b;
+    await _pump(tester, b,
+      onFill: (k) async {
+        tapped.add(k);
+        // Simulasikan form modul yang menyimpan isinya.
+        fresh = KebunBundle(localId: 'bd-1', status: BundleStatus.lokal,
+            createdAt: b.createdAt, acquisition: b.acquisition,
+            sections: {...b.sections, k: {'x': 1}});
+      },
+      reload: () async => fresh,
+    );
+    // Tap modul LT (bukan bagian pertama) — argumen yang diteruskan harus 'lt'.
+    await tester.tap(find.byKey(const Key('hub-lt')));
+    await tester.pumpAndSettle();
+    expect(tapped, ['lt'], reason: 'modul yang di-tap harus diteruskan apa adanya');
+    // Setelah kembali, hub memuat ulang → status baris itu berubah jadi terisi.
+    final items = bundleHubItems(fresh, today: DateTime.utc(2026, 11, 17));
+    expect([for (final i in items) if (i.filled) i.key], contains('lt'));
+    expect(find.byKey(const Key('hub-lt')), findsOneWidget);
+  });
+
   group('daftar bagian', () {
     test('PRESERVATION: semua bagian AVAIL muncul, urutannya ikut AVAIL', () {
       final items = bundleHubItems(_bundle(), today: DateTime.utc(2026, 11, 17));

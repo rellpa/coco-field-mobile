@@ -390,7 +390,10 @@ class _HomePageState extends State<HomePage> {
     if (b == null || !mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => BundleHubPage(
       bundle: b,
-      onFill: (k) async => k == 'gap' ? _openGap(kebunId: b.localId) : _openMonev(kebunId: b.localId),
+      // Modul yang dipilih petugas DITERUSKAN (owner 2026-11-18). Sebelumnya `k` cuma dipakai untuk
+      // memilih antara GAP dan Monev, lalu sisanya dibuang sehingga form selalu jatuh ke bagian
+      // pertama — tap "Lubang tanam" membuka "Persiapan lahan".
+      onFill: (k) async => k == 'gap' ? _openGap(kebunId: b.localId) : _openMonev(kebunId: b.localId, section: k),
       // Bawa bundle terbaru dari hub: bagian yang baru diisi harus ikut saat diajukan.
       onSubmit: (fresh) => _submitBundle(fresh),
       // Setiap kali kembali dari form bagian, hub membaca ulang bundle: status "terisi" harus
@@ -993,7 +996,7 @@ class _HomePageState extends State<HomePage> {
     ],
   );
 
-  Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task, String? kebunId}) async {
+  Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task, String? kebunId, String? section}) async {
     final u = widget.user;
     if (u == null) return;
     final b = widget.data;
@@ -1005,7 +1008,7 @@ class _HomePageState extends State<HomePage> {
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevPage(
       store: widget.store, user: u, api: widget.api, submit: widget.submit, gap: pkg,
-      kebun: monevKebunFrom(_kebunRows()), task: task, kebunId: kebunId,
+      kebun: monevKebunFrom(_kebunRows()), task: task, kebunId: kebunId, section: section,
       userId: u.id, onBundleAbsorbed: (_) => _load(),
     )));
     if (mounted) _load();
