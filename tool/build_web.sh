@@ -14,12 +14,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/Library/Flutter/flutter/bin:$PATH"
 
-# Penanda build: waktu + commit, ditampilkan di layar login (`appBuildStamp`).
+# Penanda build: commit + waktu, ditampilkan di layar login (`appBuildStamp`).
 # Tanpa ini build lama di salah satu URL sulit dibedakan dari bug nyata.
-STAMP="$(date -u +%m%d-%H%M)"
+# Commit ditaruh DI DEPAN (owner 2026-11-18: format lama `mmdd-HHMM` membuat semua build di hari
+# yang sama diawali angka sama, sehingga build baru sulit dibedakan dari build lama).
+HASH=""
 if git rev-parse --short HEAD >/dev/null 2>&1; then
-  STAMP="$STAMP-$(git rev-parse --short HEAD)"
+  HASH="$(git rev-parse --short HEAD)"
+  # build yang isinya belum di-commit: tandai jelas, jangan pura-pura jadi commit itu
+  if [ -n "$(git status --porcelain)" ]; then HASH="$HASH+dirty"; fi
 fi
+STAMP="$(date -u +%m%d%H%M)"
+if [ -n "$HASH" ]; then STAMP="$HASH-$STAMP"; fi
 echo "build stamp: $STAMP"
 
 flutter build web --release --no-web-resources-cdn \
