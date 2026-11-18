@@ -30,7 +30,9 @@ Map<String, dynamic> bundlePayload(
   final body = <String, dynamic>{};
   for (final k in bundleSectionKeys) {
     final v = b.sections[k];
-    if (!_hasContent(v)) continue;
+    // Yang benar-benar diisi saja. Memakai aturan yang sama dengan ceklis hub supaya tidak ada
+    // kemungkinan hub menampilkan "terisi" tapi server menerima bagian kosong, atau sebaliknya.
+    if (!bundleSectionFilled(k, v)) continue;
     on.add(k);
     body[k] = v;
   }
@@ -58,9 +60,58 @@ bool _hasContent(Object? v) {
   return true;
 }
 
+/// Apakah bagian ini benar-benar DIISI petugas — bukan sekadar punya kerangka payload.
+///
+/// Kenapa perlu dipisah dari [_hasContent]: payload tiap bagian selalu membawa kunci bawaan
+/// (`date`, `points`, `lampiran`, `lines`), jadi Map-nya tidak pernah kosong walaupun modul baru
+/// dibuka lalu langsung disimpan. Akibatnya hub menyalakan ceklis untuk modul yang tidak diisi —
+/// owner 2026-11-18: "ceklis kunjungan yg diisi ga kecentang" dan sebaliknya ceklis menyala padahal
+/// kosong. `_hasContent` tetap dipakai untuk memutuskan apa yang dikirim ke server.
+bool bundleSectionFilled(String key, Object? v) {
+  if (!_hasContent(v)) return false;
+  if (v is! Map) return true;
+  bool has(Object? x) => switch (x) {
+        null => false,
+        String s => s.trim().isNotEmpty,
+        List l => l.isNotEmpty,
+        Map m => m.isNotEmpty,
+        num n => n != 0,
+        _ => true,
+      };
+  switch (key) {
+    case 'gap':
+      final a = v['answers'];
+      return a is Map && a.isNotEmpty;
+    case 'req':
+      return v is List
+          ? v.isNotEmpty
+          : [v['item_id'], v['qty'], v['reason']].any(has);
+    case 'yield':
+      return v is List ? v.isNotEmpty : [v['date'], v['qty'], v['type_id']].any(has);
+    case 'dmp':
+      final a = v['a'], p = v['pests'];
+      final anyAct = a is Map && a.values.any((x) => has(x));
+      return anyAct || (p is List && p.isNotEmpty) || has(v['note']);
+    case 'util':
+      return v is List ? v.isNotEmpty : [v['status'], v['qty'], v['reason']].any(has);
+    case 'lp':
+      // `date` sengaja TIDAK dihitung: tanggal LP terisi otomatis saat draft dibuat, jadi modul yang
+      // baru dibuka pun sudah punya tanggal. Yang menandakan petugas benar-benar mengisi: persentase,
+      // catatan, atau lampiran. `pct` 0 = belum ada yang disiapkan, tetap dianggap kosong.
+      final pct = v['pct'];
+      return (pct is num && pct > 0) || has(v['notes']) || has(v['lampiran']);
+    case 'lt':
+      return has(v['n']) || has(v['points']) || has(v['reason']) || has(v['notes']) || has(v['lampiran']);
+    case 'vt':
+      return has(v['lines']) || has(v['notes']) || has(v['signer']) || has(v['signature']) || has(v['lampiran']);
+    default:
+      return true;
+  }
+}
+
 /// Bagian yang tercatat di bundel ini, urut AVAIL.
 List<String> bundleFilledSections(KebunBundle b) =>
-    [for (final k in bundleSectionKeys) if (_hasContent(b.sections[k])) k];
+    [for (final k in bundleSectionKeys) if (bundleSectionFilled(k, b.sections[k])) k];
 
 /// Bundel siap diajukan? Akuisisi wajib ada; bagian lain opsional.
 ///

@@ -265,8 +265,10 @@ class _MonevPageState extends State<MonevPage> {
 
   /// Serap bagian Monev ke bundel kebun baru. null = berhasil.
   Future<String?> _absorbToBundle(MonevDraft d) async {
-    final uid = widget.userId;
-    if (uid == null) return 'Belum login';
+    // `userId` diisi khusus oleh pemanggil yang butuh penyerapan; `user.id` selalu ada. Dulu hanya
+    // `widget.userId` yang dipakai, sehingga dari hub kunjungan penyerapan dianggap "Belum login"
+    // dan modul tidak pernah masuk bundle.
+    final uid = widget.userId ?? widget.user.id;
     final bs = BundleStore(store: widget.store, userId: uid);
     final b = await bs.get(d.kebunId);
     if (b == null) return 'Bundle kebun ini tidak ditemukan di HP';
@@ -297,6 +299,15 @@ class _MonevPageState extends State<MonevPage> {
     }
     _drafts = [d, for (final x in _drafts) if (x.id != d.id) x];
     await _ms.write(_drafts);
+    // Kebun bundel tidak punya server. Tanpa penyerapan di sini, "Simpan & kembali" hanya menulis ke
+    // draft HP sehingga hub tetap menampilkan modul sebagai "belum terisi" — persis keluhan owner
+    // 2026-11-18 ("ceklis kunjungan yg diisi ga kecentang"). Penyerapan dulu hanya terjadi di
+    // `_send`, dan tombol Ajukan sengaja disembunyikan untuk kebun bundel, jadi modul bundel tidak
+    // pernah sampai ke bundel sama sekali.
+    if (isBundleKebunId(d.kebunId)) {
+      final err = await _absorbToBundle(d);
+      if (err != null) throw StateError(err);
+    }
   }
 
   /// Dari form: simpan + kirim. Return pesan tolak (form tetap terbuka) atau null.

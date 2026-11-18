@@ -266,7 +266,11 @@ List<List<double>> _ptsOf(Object? v) {
 /* ---------------- isian ---------------- */
 
 List<EvidenceFile> _files(Object? v) => [for (final f in (v as List? ?? const [])) ?EvidenceFile.fromJson(f)];
-List<Object> _ids(List<EvidenceFile> fs, Map<String, Map<String, dynamic>> up) => [for (final f in fs) up[f.id]!['id'] as Object];
+List<Object> _ids(List<EvidenceFile> fs, Map<String, Map<String, dynamic>> up) =>
+    // Evidence bundel di-upload saat "Ajukan bundle" (butuh jaringan), jadi saat modul diserap ke
+    // bundel file-nya BELUM punya id server. Dulu `up[f.id]!` melempar Null check di sini, sehingga
+    // menyimpan modul yang ada fotonya gagal tanpa penjelasan. Yang belum ter-upload dilewati saja.
+    [for (final f in fs) if (up[f.id] != null) up[f.id]!['id'] as Object];
 
 class LpDraft {
   LpDraft({this.date = '', this.pct, this.notes = '', this.evNote = '', List<EvidenceFile>? files}) : files = files ?? [];

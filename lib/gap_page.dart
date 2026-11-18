@@ -249,7 +249,11 @@ class _GapPageState extends State<GapPage> {
   }
 
   /// Serap GAP ke bundel kebun baru (kebun belum ada di server).
-  Future<void> _absorbToBundle(GapDraft d, GapPackage pkg) async {
+  ///
+  /// [keepOpen] = dipanggil dari "Simpan draft", bukan dari "Ajukan". Bedanya: draft TIDAK dihapus
+  /// dan editor tidak ditutup, karena petugas masih mungkin melanjutkan pengisian. Tanpa pemisahan
+  /// ini, menekan "Simpan draft" akan melempar petugas keluar dari formnya.
+  Future<void> _absorbToBundle(GapDraft d, GapPackage pkg, {bool keepOpen = false}) async {
     final uid = widget.userId;
     if (uid == null) {
       setState(() => _message = 'Belum login');
@@ -277,11 +281,15 @@ class _GapPageState extends State<GapPage> {
         'answers': [for (final e in d.answers.entries) {'parameter_id': e.key, 'rubric_id': e.value}],
       }, now: DateTime.now().toUtc().toIso8601String());
       await bs.put(b);
-      // Draft GAP yang sudah diserap tidak perlu dikirim lagi: tandai seperti terkirim supaya
-      // tidak muncul sebagai draft menggantung.
       widget.onBundleAbsorbed?.call(b.localId);
-      // Draft GAP dihapus dari daftar draft: isinya sudah pindah ke bundel, dan draft GAP yatim
-      // tidak bisa diajukan sendiri (kebunnya belum ada di server).
+      if (keepOpen) {
+        // Dari "Simpan draft": draft tetap ada, editor tetap terbuka. Hub akan membaca ulang bundle
+        // saat petugas keluar, jadi tandanya sudah benar tanpa mengusik pekerjaan yang sedang jalan.
+        if (mounted) setState(() => _message = 'Tersimpan · masuk bundle, ikut terkirim saat Ajukan bundle');
+        return;
+      }
+      // Dari "Ajukan": draft GAP dihapus dari daftar draft karena isinya sudah pindah ke bundel, dan
+      // draft GAP yatim tidak bisa diajukan sendiri (kebunnya belum ada di server).
       final next = [for (final x in _drafts) if (x.id != d.id) x];
       await widget.store.write(_key, encodeGapDrafts(next));
       if (mounted) {
@@ -327,6 +335,12 @@ class _GapPageState extends State<GapPage> {
       _message = 'Draft Assessment GAP tersimpan di perangkat${d.geo == null ? '' : '\n${geoLabel(d.geo).text}'}';
     });
     widget.evidenceStore.prune(d.id, {for (final e in d.evidence) e.id}).catchError((_) {});
+    // Kebun bundel: "Simpan draft" juga harus menyerap ke bundel. Tanpa ini hub tetap menampilkan
+    // GAP "belum terisi" walaupun petugas sudah menyimpan — jalur yang sama dengan modul Monev
+    // (owner 2026-11-18: "status bagian terisi juga ga keupdate").
+    if (isBundleKebunId(d.kebunId) && _pkg != null) {
+      await _absorbToBundle(d, _pkg!, keepOpen: true);
+    }
   }
 
   Future<void> _delete() async {

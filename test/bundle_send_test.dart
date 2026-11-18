@@ -24,8 +24,8 @@ void main() {
   group('bentuk payload', () {
     test('akuisisi + sections sejajar, tanpa kebun_id', () {
       final b = mk(sections: {
-        'lp': {'checked': ['a']},
-        'lt': {'holes': 3},
+        'lp': {'date': '2026-11-18', 'pct': 40, 'notes': 'gulma'},
+        'lt': {'date': '2026-11-18', 'n': 3},
       });
       final p = bundlePayload(b, clientSubmissionId: 'cid-1', userId: 7, username: 'ian');
 
@@ -37,17 +37,17 @@ void main() {
       expect(p['acquisition'], b.acquisition);
       // bagian ditaruh SEJAJAR, bukan bersarang di bawah 'sections'
       expect(p['sections'], ['lp', 'lt']);
-      expect(p['lp'], {'checked': ['a']});
-      expect(p['lt'], {'holes': 3});
+      expect(p['lp'], {'date': '2026-11-18', 'pct': 40, 'notes': 'gulma'});
+      expect(p['lt'], {'date': '2026-11-18', 'n': 3});
       // urutan section mengikuti AVAIL, bukan urutan penyimpanan
       expect(p['sections'], ['lp', 'lt']);
     });
 
     test('urutan bagian selalu AVAIL, bukan urutan input', () {
       final b = mk(sections: {
-        'vt': {'x': 1},
-        'gap': {'answers': [1]},
-        'lp': {'y': 2},
+        'vt': {'lines': [{'line_id': 'l1', 'h': 1, 'm': 0, 't': 0}]},
+        'gap': {'answers': {'p1': 'r1'}},
+        'lp': {'date': '2026-11-18', 'pct': 10},
       });
       final p = bundlePayload(b, clientSubmissionId: 'cid', userId: 1, username: 'u');
       expect(p['sections'], ['gap', 'lp', 'vt'],
@@ -56,7 +56,7 @@ void main() {
 
     test('bagian kosong TIDAK dikirim (server menolak bagian kosong)', () {
       final b = mk(sections: {
-        'lp': {'y': 2},
+        'lp': {'date': '2026-11-18', 'pct': 10},
         'gap': <String, dynamic>{},
         'req': <dynamic>[],
         'yield': '',
@@ -69,7 +69,7 @@ void main() {
     });
 
     test('bagian tak dikenal diabaikan (tidak meneruskan sampah ke server)', () {
-      final b = mk(sections: {'lp': {'y': 1}, 'zzz': {'a': 1}, 'acquisition': {'x': 1}});
+      final b = mk(sections: {'lp': {'date': '2026-11-18', 'notes': 'x'}, 'zzz': {'a': 1}, 'acquisition': {'x': 1}});
       final p = bundlePayload(b, clientSubmissionId: 'cid', userId: 1, username: 'u');
       expect(p['sections'], ['lp']);
       expect(p.containsKey('zzz'), isFalse);
@@ -77,7 +77,7 @@ void main() {
     });
 
     test('app meta hanya ikut bila ada (bentuk sama dengan kiriman lain)', () {
-      final b = mk(sections: {'lp': {'y': 1}});
+      final b = mk(sections: {'lp': {'date': '2026-11-18', 'notes': 'x'}});
       final p1 = bundlePayload(b, clientSubmissionId: 'cid', userId: 1, username: 'u');
       expect(p1.containsKey('app'), isFalse);
       final p2 = bundlePayload(b, clientSubmissionId: 'cid', userId: 1, username: 'u',
@@ -94,8 +94,8 @@ void main() {
   group('bagian yang tercatat', () {
     test('bundleFilledSections mengikuti AVAIL dan membuang yang kosong', () {
       final b = mk(sections: {
-        'vt': {'a': 1},
-        'gap': {'b': 2},
+        'vt': {'lines': [{'line_id': 'l1', 'h': 1}]},
+        'gap': {'answers': {'p1': 'r1'}},
         'dmp': <String, dynamic>{},
       });
       expect(bundleFilledSections(b), ['gap', 'vt']);

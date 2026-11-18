@@ -37,6 +37,18 @@ Future<void> _pump(WidgetTester t, KebunBundle b,
   await t.pumpAndSettle();
 }
 
+Object _payloadFor(String k) => switch (k) {
+      'gap' => {'answers': {'p1': 'r1'}},
+      'req' => [{'item_id': 'i1', 'qty': 2}],
+      'yield' => [{'date': '2026-11-17', 'qty': 3}],
+      'dmp' => {'a': {'a-pangkas': 'SUDAH'}},
+      'util' => [{'status': 'ADA', 'qty': 1}],
+      'lp' => {'date': '2026-11-17', 'pct': 40},
+      'lt' => {'date': '2026-11-17', 'n': 12},
+      'vt' => {'lines': [{'line_id': 'l1', 'h': 1, 'm': 0, 't': 0}], 'signer': 'Pak'},
+      _ => {'x': 1},
+    };
+
 void main() {
   testWidgets('owner 2026-11-18: tap modul meneruskan modulnya, dan status berubah tanpa reload manual', (tester) async {
     final b = _bundle();
@@ -48,7 +60,9 @@ void main() {
         // Simulasikan form modul yang menyimpan isinya.
         fresh = KebunBundle(localId: 'bd-1', status: BundleStatus.lokal,
             createdAt: b.createdAt, acquisition: b.acquisition,
-            sections: {...b.sections, k: {'x': 1}});
+            // Simulasi payload nyata tiap bagian, bukan placeholder: aturan "terisi" memeriksa
+            // kunci yang memang dipakai payload (lihat bundleSectionFilled).
+            sections: {...b.sections, k: _payloadFor(k)});
       },
       reload: () async => fresh,
     );
@@ -95,7 +109,7 @@ void main() {
 
     test('status terisi dihitung dari isi bundle, bukan disimpan', () {
       final items = bundleHubItems(
-        _bundle(sections: const {'lp': {'date': '2026-11-17', 'pct': 40}, 'gap': {'scope': 'X'}}),
+        _bundle(sections: const {'lp': {'date': '2026-11-17', 'pct': 40}, 'gap': {'answers': {'p1': 'r1'}}}),
         today: DateTime.utc(2026, 11, 17));
       final filled = [for (final i in items) if (i.filled) i.key];
       expect(filled, ['gap', 'lp']);
@@ -184,7 +198,7 @@ void main() {
     // Kalau onSubmit menangkap bundle lama, bagian yang baru diisi tidak ikut terkirim — diam-diam.
     KebunBundle? sent;
     final after = _bundle(tahun: '2026-11-10',
-        sections: const {'lt': {'date': '2026-11-17', 'holes': 12}});
+        sections: const {'lt': {'date': '2026-11-17', 'n': 12}});
     await _pump(tester, _bundle(tahun: '2026-11-10'),
         onFill: (_) async {}, reload: () async => after,
         onSubmit: (b) async { sent = b; return null; });
