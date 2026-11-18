@@ -350,7 +350,11 @@ class _MonevPageState extends State<MonevPage> {
       final bs = BundleStore(store: widget.store, userId: uid);
       final b = await bs.get(d.kebunId);
       if (b != null) {
-        for (final s in d.activeSections) {
+        // Pakai `sections` (pilihan mentah petugas) — BUKAN `activeSections`, karena itu irisan
+        // dengan `monevAvail[stream]`. Untuk kebun bundel irisan itu bisa kosong (stream bundle
+        // diturunkan dari tahun tanam, isi bundle bisa dari bagian lain), sehingga tidak ada satu
+        // pun kunci yang dihapus dan bundel tetap utuh — inilah sebab "masih belum bisa hapus".
+        for (final s in {...d.sections, ...d.activeSections}) {
           bundleRemoveSection(b, s);
         }
         await bs.put(b);
@@ -669,6 +673,37 @@ class _MonevFormState extends State<MonevForm> {
     }
   }
 
+  /// Konfirmasi sebelum menghapus — owner 2026-11-19: "gada konfirmasinya kalo mau hapus. harusnya ada."
+  ///
+  /// Kalau bundel sudah masuk NocoBase, dialognya berubah jadi pemberitahuan saja: tidak ada tombol
+  /// Hapus, dan alasannya terbaca. Tombol yang diam saja saat diketuk terasa seperti aplikasi rusak.
+  Future<void> _confirmDelete(BuildContext context, MonevDraft d) async {
+    final blocker = widget.deleteBlocker;
+    if (blocker != null) {
+      await showDialog<void>(context: context, builder: (c) => AlertDialog(
+        title: const Text('Tidak bisa dihapus'),
+        content: Text(blocker),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Mengerti'))],
+      ));
+      return;
+    }
+    final n = d.evidence.length;
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Hapus draft ini?'),
+      content: Text('${monevSecLabel[widget.only] ?? 'Monev'} ${d.kebunLabel}'
+          '${n == 0 ? '' : ' beserta $n evidence'} dihapus dari perangkat'
+          '${isBundleKebunId(d.kebunId) ? ', termasuk dari kunjungan ini' : ''}. Tidak bisa dibatalkan.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+        TextButton(key: const Key('monevConfirmDelete'), onPressed: () => Navigator.pop(c, true),
+            child: const Text('Hapus')),
+      ],
+    ));
+    if (ok != true || !context.mounted) return;
+    await widget.onDelete(d);
+    if (context.mounted) Navigator.pop(context);
+  }
+
   Future<void> _send() async {
     setState(() => _tried = true);
     final e = _errs;
@@ -839,10 +874,10 @@ class _MonevFormState extends State<MonevForm> {
           overflow: TextOverflow.ellipsis), actions: [
         if (!_ro)
           IconButton(key: const Key('monevDelete'), tooltip: 'Hapus draft', icon: const Icon(Icons.delete_outline),
-              // Bundel yang sudah masuk NocoBase tidak boleh dihapus dari HP (owner 2026-11-19):
-              // pengajuannya sudah ada di server dan sedang direview, jadi menghapus di HP hanya
-              // membuat petugas mengira pengajuannya hilang.
-              onPressed: _busy || widget.deleteBlocker != null ? null : () async { await widget.onDelete(d); if (context.mounted) Navigator.pop(context); }),
+              // Dimatikan HANYA saat sedang menyimpan. Kalau bundel sudah masuk NocoBase, tombolnya
+              // tetap bisa diketuk tapi hanya MENAMPILKAN alasan — tombol mati tanpa penjelasan
+              // membuat petugas mengira aplikasinya rusak (owner 2026-11-19: "masih belum bisa hapus").
+              onPressed: _busy ? null : () => _confirmDelete(context, d)),
       ]),
       bottomNavigationBar: SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),

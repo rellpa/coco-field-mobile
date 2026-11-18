@@ -211,10 +211,11 @@ class _BundleHubPageState extends State<BundleHubPage> {
                 style: const TextStyle(fontSize: 11.5, color: KC.muted))),
       TextButton.icon(
         key: const Key('hubDelete'),
-        onPressed: blocker != null || _sending ? null : () => _delete(context, bundle),
-        icon: const Icon(Icons.delete_outline, size: 18),
+        // Tetap bisa diketuk walau diblokir: yang muncul adalah alasannya, bukan diam saja.
+        onPressed: _sending ? null : () => _delete(context, bundle),
+        icon: Icon(blocker != null ? Icons.lock_outline : Icons.delete_outline, size: 18),
         label: const Text('Hapus kunjungan ini'),
-        style: TextButton.styleFrom(foregroundColor: KC.error),
+        style: TextButton.styleFrom(foregroundColor: blocker != null ? KC.muted : KC.error),
       ),
     ]);
   }
@@ -222,6 +223,15 @@ class _BundleHubPageState extends State<BundleHubPage> {
   Future<void> _delete(BuildContext context, KebunBundle bundle) async {
     final onDelete = widget.onDelete;
     if (onDelete == null) return;
+    final blocker = bundleDeleteBlocker(bundle);
+    if (blocker != null) {
+      await showDialog<void>(context: context, builder: (c) => AlertDialog(
+        title: const Text('Tidak bisa dihapus'),
+        content: Text(blocker),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Mengerti'))],
+      ));
+      return;
+    }
     final n = bundleFilledSections(bundle).length;
     final ok = await showDialog<bool>(
       context: context,

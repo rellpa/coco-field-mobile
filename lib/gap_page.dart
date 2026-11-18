@@ -355,7 +355,13 @@ class _GapPageState extends State<GapPage> {
       if (bundle != null) {
         final blocker = bundleDeleteBlocker(bundle);
         if (blocker != null) {
-          if (mounted) setState(() => _message = blocker);
+          if (mounted) {
+            await showDialog<void>(context: context, builder: (c) => AlertDialog(
+              title: const Text('Tidak bisa dihapus'),
+              content: Text(blocker),
+              actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Mengerti'))],
+            ));
+          }
           return;
         }
       }

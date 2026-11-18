@@ -174,6 +174,10 @@ void main() {
       expect(find.byKey(const Key('monevDelete')), findsOneWidget);
       await t.tap(find.byKey(const Key('monevDelete')));
       await t.pumpAndSettle();
+      // Konfirmasi wajib ada (owner 2026-11-19) — tanpa ini tidak ada yang dihapus.
+      expect(find.byKey(const Key('monevConfirmDelete')), findsOneWidget);
+      await t.tap(find.byKey(const Key('monevConfirmDelete')));
+      await t.pumpAndSettle();
 
       final after = (await bs.load()).single;
       expect(after.sections.containsKey('lt'), isFalse,
@@ -207,13 +211,33 @@ void main() {
       )));
       await t.pumpAndSettle();
 
-      // Modulnya tetap bisa dibuka, tapi tombol hapus dimatikan.
-      final btn = t.widget<IconButton>(find.byKey(const Key('monevDelete')));
-      expect(btn.onPressed, isNull, reason: 'sudah masuk NocoBase → tidak boleh dihapus');
+      // Tombol TETAP bisa diketuk, tapi yang muncul adalah alasannya — bukan menghapus, dan bukan
+      // diam saja. Tombol mati tanpa penjelasan terbaca sebagai "aplikasi rusak" oleh petugas.
+      await t.tap(find.byKey(const Key('monevDelete')));
+      await t.pumpAndSettle();
+      expect(find.text('Tidak bisa dihapus'), findsOneWidget);
+      expect(find.textContaining('NocoBase'), findsWidgets);
+      expect(find.byKey(const Key('monevConfirmDelete')), findsNothing,
+          reason: 'tidak boleh ada tombol Hapus untuk yang sudah masuk NocoBase');
+      await t.tap(find.text('Mengerti'));
+      await t.pumpAndSettle();
 
-      // Dan kalau dipaksa lewat jalur kode, isinya tetap utuh.
+      // Dan isinya tetap utuh.
       final before = (await bs.load()).single;
       expect(before.sections.containsKey('lt'), isTrue);
+    });
+  });
+
+  group('Hapus draft saat activeSections kosong (kasus nyata owner)', () {
+    // Inilah bug yang dilaporkan setelah perbaikan pertama: `_delete` memakai `activeSections`,
+    // padahal itu irisan `sections` dengan `monevAvail[stream]`. Kalau irisan itu kosong, tidak ada
+    // satu pun kunci yang dihapus dari bundel -> bundel tetap utuh -> "masih belum bisa hapus".
+    test('setiap kunci di sections ikut dibersihkan, bukan hanya yang aktif', () {
+      final b = _b('bd-mix', sections: {'lp': {'pct': 30}, 'lt': {'n': 8}});
+      // Petugas menghapus modul lp; `sections` adalah pilihan mentah.
+      expect(bundleRemoveSection(b, 'lp'), isTrue);
+      expect(b.sections.containsKey('lp'), isFalse);
+      expect(b.sections.containsKey('lt'), isTrue, reason: 'bagian lain tidak boleh ikut hilang');
     });
   });
 
@@ -257,13 +281,13 @@ void main() {
           scrollable: find.byType(Scrollable).first);
       await t.pumpAndSettle();
       expect(find.byKey(const Key('hubDeleteBlocker')), findsOneWidget);
-      final btn = t.widget<TextButton>(find.byKey(const Key('hubDelete')));
-      expect(btn.onPressed, isNull);
 
       await t.tap(find.byKey(const Key('hubDelete')));
       await t.pumpAndSettle();
       expect(deleted, isNull, reason: 'tidak boleh terhapus walaupun diketuk');
       expect(find.text('Hapus kunjungan ini?'), findsNothing);
+      expect(find.text('Tidak bisa dihapus'), findsOneWidget,
+          reason: 'alasannya harus terbaca, bukan diam saja');
     });
 
     testWidgets('tanpa onDelete, tombol hapus tidak dirender', (t) async {
