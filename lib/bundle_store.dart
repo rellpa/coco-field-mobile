@@ -307,6 +307,33 @@ List<Map<String, dynamic>> mergeKebunWithBundles(
 /// Tanggal kunjungan yang tercatat di bundel (dari Monev pertama), kosong bila belum ada.
 String bundleVisitDate(KebunBundle b) => '${b.sections['_tanggal_monev'] ?? ''}'.trim();
 
+/// Urutan daftar bundel di beranda.
+///
+/// Owner 2026-11-18: "urutannya by latest (mungkin bisa ditambahin sort date juga)". Dua urutan
+/// yang masuk akal untuk petugas: yang terbaru dibuat, atau menurut tanggal kunjungan.
+enum BundleSort { terbaru, tanggal }
+
+/// Tanggal acuan urutan menurut pilihan petugas.
+///  - [BundleSort.terbaru]  → waktu bundel dibuat (kunjungan terbaru di HP).
+///  - [BundleSort.tanggal]  → tanggal kunjungan yang tercatat (tanggal kerja di lapangan).
+DateTime? bundleSortTime(KebunBundle b, BundleSort sort) => switch (sort) {
+      BundleSort.terbaru => DateTime.tryParse(b.createdAt) ??
+          DateTime.tryParse(bundleVisitDate(b)),
+      BundleSort.tanggal => DateTime.tryParse(bundleVisitDate(b)) ??
+          DateTime.tryParse(b.createdAt),
+    };
+
+/// Urutkan bundel untuk ditampilkan, terbaru dulu. Yang tanggalnya tidak bisa dibaca ditaruh di
+/// belakang supaya bundel yang datanya belum lengkap tidak menutupi bundel yang sudah diisi.
+List<KebunBundle> bundleSorted(List<KebunBundle> all, BundleSort sort) => [...all]..sort((a, b) {
+      final x = bundleSortTime(a, sort), y = bundleSortTime(b, sort);
+      if (x == null && y == null) return b.createdAt.compareTo(a.createdAt);
+      if (x == null) return 1;
+      if (y == null) return -1;
+      final c = y.compareTo(x);
+      return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
+    });
+
 /// Id kiriman (`client_submission_id`) untuk bundel ini.
 ///
 /// WAJIB stabil antar percobaan: `submitToServer` memakai id ini sebagai kunci idempoten. Kalau id

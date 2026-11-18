@@ -107,8 +107,11 @@ class _MonevPageState extends State<MonevPage> {
       // Wrapper: modul selesai → tutup pembungkus, pemanggil (hub / Peta kebun) terlihat lagi.
       final r = await _draftFor(widget.task!.kebunId, widget.task!.date, widget.task!.sections);
       if (r.draft != null && mounted) {
-        final done = await _open(r.draft!, only: widget.section);
-        if (done && _wrapper && mounted) {
+        await _open(r.draft!, only: widget.section);
+        // Wrapper: apa pun hasilnya (selesai atau dibatalkan), pemanggil harus terlihat lagi.
+        // Kalau hanya `done` yang menutup pembungkus, back dari form meninggalkan petugas di daftar
+        // Monev/daftar modul — bingung, dan bisa memilih kebun lain yang bukan bagian bundle.
+        if (_wrapper && mounted) {
           Navigator.pop(context, true);
           return;
         }
@@ -117,8 +120,8 @@ class _MonevPageState extends State<MonevPage> {
     } else if (widget.kebunId != null && mounted) {
       final r = await _draftFor(widget.kebunId!, _today, const []);
       if (r.draft != null && mounted) {
-        final done = await _open(r.draft!, only: widget.section);
-        if (done && _wrapper && mounted) {
+        await _open(r.draft!, only: widget.section);
+        if (_wrapper && mounted) {
           Navigator.pop(context, true);
           return;
         }

@@ -45,6 +45,21 @@ const fixtureGapKebun = [
 ];
 
 
+/// Apa yang harus dilakukan saat petugas menekan back dari form GAP.
+///
+/// Owner 2026-11-18: "di tiap form yg dipilih misal GAP setelah masuk dan pilih back lalu buang
+/// perubahan, aplikasi akan membawa user ke halaman GAP, ini akan membuat user bingung karena
+/// mereka pikir harus tambah GAP manual" + "ini juga memungkinkan user pilih kebun lain yg tidak
+/// seharusnya, karena untuk bundle kan mereka bikin sendiri".
+///
+/// Jadi: kalau GAP dibuka untuk kebun tertentu ([kebunId]) atau untuk draft tertentu ([openId]),
+/// halaman ini adalah FORM, bukan daftar — back harus menutup halaman dan kembali ke pemanggil
+/// (hub kunjungan / beranda). Hanya pemakaian tanpa konteks yang kembali ke daftar.
+enum GapBackAction { popToCaller, showList }
+
+GapBackAction gapBackAction({String? kebunId, String? openId}) =>
+    (kebunId != null || openId != null) ? GapBackAction.popToCaller : GapBackAction.showList;
+
 class GapPage extends StatefulWidget {
   const GapPage({super.key, required this.owner, required this.store,
       this.packages = const AssetGapPackageSource(), this.kebun = fixtureGapKebun, this.today,
@@ -382,7 +397,17 @@ class _GapPageState extends State<GapPage> {
       canPop: _active == null,
       onPopInvokedWithResult: (did, _) async {
         if (did) return;
-        if (await _confirmLeave() && mounted) setState(() => _active = null);
+        // Navigator diambil SEBELUM await: `context` tidak boleh dipakai setelah async gap.
+        final nav = Navigator.of(context);
+        if (!await _confirmLeave() || !mounted) return;
+        // Owner 2026-11-18: back dari form GAP yang dibuka dari hub/peta harus KELUAR ke pemanggil.
+        // Sebelumnya `setState(() => _active = null)` membuat daftar draft GAP muncul, sehingga
+        // petugas mengira harus menekan "+ Assessment GAP baru" padahal modulnya sudah dipilih.
+        if (gapBackAction(kebunId: widget.kebunId, openId: widget.openId) == GapBackAction.popToCaller) {
+          nav.pop(true);
+        } else {
+          setState(() => _active = null);
+        }
       },
       child: _active == null ? _list() : _editor(),
     );

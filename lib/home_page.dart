@@ -74,6 +74,7 @@ class HomeItem {
     this.of = 0,
     this.draftIndex,
     this.note = '',
+    this.bundleId,
   });
   final bool gap;
   final String id;
@@ -85,7 +86,14 @@ class HomeItem {
   final int of;
   final int? draftIndex;
   final String note;
-  String get code => '${gap ? 'GAP' : 'AKS'}-${id.length >= 6 ? id.substring(0, 6).toUpperCase() : id}';
+
+  /// `localId` bundel bila baris ini berasal dari bundel (owner 2026-11-18). Kosong = draft biasa.
+  /// Dipakai untuk membuka hub kunjungan, bukan editor akuisisi/GAP.
+  final String? bundleId;
+
+  String get code => bundleId != null
+      ? 'BDL-${id.length >= 6 ? id.substring(0, 6).toUpperCase() : id}'
+      : '${gap ? 'GAP' : 'AKS'}-${id.length >= 6 ? id.substring(0, 6).toUpperCase() : id}';
 }
 
 const _bulan3 = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -117,11 +125,16 @@ SubSt _stOf(SubmitService? s, String id) {
 }
 
 /// Gabungan draft akuisisi + GAP di HP dengan status kirim/review.
+///
+/// Owner 2026-11-18: bundel yang SUDAH diajukan juga harus muncul di PENGAJUAN. Sebelumnya bundel
+/// hanya punya kartu sendiri ("BUNDLE KEBUN BARU") dan tidak pernah masuk daftar ini, jadi petugas
+/// tidak melihatnya di bagian pengajuan sama sekali.
 List<HomeItem> buildHomeItems(
   List<AcquisitionDraft> acq,
   List<GapDraft> gap,
   SubmitService? submit, {
   GapPackage? pkg,
+  List<KebunBundle> bundles = const [],
 }) {
   final out = <HomeItem>[];
   for (var i = 0; i < acq.length; i++) {
@@ -165,6 +178,37 @@ List<HomeItem> buildHomeItems(
         prog: d.answers.length,
         of: pkg?.paramsFor(d.scope).length ?? 0,
         time: DateTime.tryParse(e?.at ?? '') ?? DateTime.tryParse(d.createdAt),
+        note: e != null && !e.sent ? e.error : '',
+      ),
+    );
+  }
+  out.sort((a, b) => (b.time ?? DateTime(0)).compareTo(a.time ?? DateTime(0)));
+  // Bundel: yang sudah diajukan masuk daftar ini seperti pengajuan lain. Bundel yang masih LOKAL
+  // tidak masuk — itu belum pengajuan, dan tempatnya di kartu "BUNDLE KEBUN BARU".
+  for (final b in bundles) {
+    if (b.status == BundleStatus.lokal) continue;
+    final id = b.submissionId.trim().isNotEmpty ? b.submissionId.trim() : b.localId;
+    final e = submit?.status(id);
+    final filled = bundleFilledSections(b);
+    out.add(
+      HomeItem(
+        gap: false,
+        bundleId: b.localId,
+        id: id,
+        title: 'Bundle · ${b.petaniNama.isEmpty ? 'petani belum diisi' : b.petaniNama}',
+        sub: [
+          bundleStreamCode(b.tahunTanam),
+          filled.isEmpty ? 'hanya akuisisi' : '${filled.length} bagian',
+          if (b.kampungNama.isNotEmpty) b.kampungNama,
+        ].join(' · '),
+        // Status bundel di HP: MENUNGGU_ACC = sudah dikirim, DITOLAK = perlu dikoreksi.
+        // `review_status` server (kalau sudah ada) tetap didahulukan, sama seperti draft lain.
+        st: e == null
+            ? (b.status == BundleStatus.ditolak ? SubSt.rej : SubSt.review)
+            : _stOf(submit, id),
+        time: DateTime.tryParse(e?.at ?? '') ??
+            DateTime.tryParse(bundleVisitDate(b)) ??
+            DateTime.tryParse(b.createdAt),
         note: e != null && !e.sent ? e.error : '',
       ),
     );
@@ -244,6 +288,8 @@ class _HomePageState extends State<HomePage> {
   List<KebunBundle> _bundles = [];
   /// localId bundel yang sedang dikirim (tombol ditahan).
   String _bundleBusy = '';
+  /// Urutan daftar bundel (owner 2026-11-18: terbaru dulu, bisa diganti jadi tanggal).
+  BundleSort _bundleSort = BundleSort.terbaru;
   bool _loading = true;
   String _loadError = '';
   late final InstallSupport _inst = widget.install ?? InstallSupport.detect();
@@ -445,6 +491,15 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openItem(HomeItem i) {
+    // Bundel: buka hub kunjungan (bukan editor akuisisi/GAP). Hub itu tempat bagian-bagiannya
+    // diisi dan tempat pengajuan diulang kalau ditolak.
+    if (i.bundleId != null) {
+      final b = _bundles.where((x) => x.localId == i.bundleId).firstOrNull;
+      if (b != null) {
+        _openBundle(b);
+        return;
+      }
+    }
     final edit = i.st == SubSt.draft || i.st == SubSt.fail;
     void cont() => i.gap ? _openGap(id: i.id) : _openAcq(index: i.draftIndex);
     Navigator.push(
@@ -827,51 +882,93 @@ class _HomePageState extends State<HomePage> {
   ///
   /// Ditampilkan terpisah dari daftar pengajuan karena statusnya berbeda: bundel belum tentu
   /// terkirim, dan yang bisa diajukan hanya bundel berstatus LOKAL / DITOLAK.
-  Widget _bundlesCard() => _section(
-        'BUNDLE KEBUN BARU',
-        Icons.inventory_2_outlined,
-        key: const Key('bundleList'),
-        trailing: Text('${_bundles.length} bundle',
+  ///
+  /// Owner 2026-11-18: urut terbaru dulu + tampilkan tanggalnya, dan tanggalnya bisa dipilih
+  /// sebagai urutan. Urutan disimpan di state supaya tidak berubah tiap rebuild.
+  Widget _bundlesCard() {
+    final sorted = bundleSorted(_bundles, _bundleSort);
+    return _section(
+      'BUNDLE KEBUN BARU',
+      Icons.inventory_2_outlined,
+      key: const Key('bundleList'),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        InkWell(
+          key: const Key('bundleSort'),
+          onTap: () => setState(() => _bundleSort = _bundleSort == BundleSort.terbaru ? BundleSort.tanggal : BundleSort.terbaru),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: KC.greenSoft, borderRadius: BorderRadius.circular(20)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.swap_vert, size: 12, color: KC.green),
+              const SizedBox(width: 3),
+              Text(_bundleSort == BundleSort.terbaru ? 'Terbaru' : 'Tanggal',
+                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: KC.green)),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text('${_bundles.length} bundle',
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: KC.green)),
-        children: [
-          for (final b in _bundles)
-            InkWell(
-              key: Key('bundle-${b.localId}'),
-              onTap: () => _openBundle(b),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(
-                        [bundleCode(b.status), if (b.petaniNama.isNotEmpty) b.petaniNama,
-                          if (b.kampungNama.isNotEmpty) b.kampungNama].join(' · '),
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
-                      ),
-                      Text(
-                        [bundleStreamCode(b.tahunTanam), if (bundleFilledSections(b).isNotEmpty)
-                          '${bundleFilledSections(b).length} bagian'].join(' · '),
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5, color: KC.muted),
-                      ),
-                    ]),
-                  ),
-                  if (bundleSubmitBlocker(b) == null)
-                    TextButton(
-                      key: Key('bundleSubmit-${b.localId}'),
-                      onPressed: _bundleBusy == b.localId ? null : () => _submitBundle(b),
-                      child: _bundleBusy == b.localId
-                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('Ajukan'),
-                    )
-                  else
-                    const Icon(Icons.schedule, size: 18, color: KC.muted),
-                ]),
-              ),
+      ]),
+      children: [
+        for (final b in sorted)
+          InkWell(
+            key: Key('bundle-${b.localId}'),
+            onTap: () => _openBundle(b),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                      [bundleCode(b.status), if (b.petaniNama.isNotEmpty) b.petaniNama,
+                        if (b.kampungNama.isNotEmpty) b.kampungNama].join(' · '),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        // Tanggal kunjungan (owner 2026-11-18): sebelumnya kartu ini tidak
+                        // menampilkan tanggal sama sekali, jadi tidak ada cara membedakan
+                        // kunjungan lama dan baru.
+                        _bundleDateLabel(b),
+                        bundleStreamCode(b.tahunTanam),
+                        if (bundleFilledSections(b).isNotEmpty) '${bundleFilledSections(b).length} bagian',
+                      ].join(' · '),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, color: KC.muted),
+                    ),
+                  ]),
+                ),
+                if (bundleSubmitBlocker(b) == null)
+                  TextButton(
+                    key: Key('bundleSubmit-${b.localId}'),
+                    onPressed: _bundleBusy == b.localId ? null : () => _submitBundle(b),
+                    child: _bundleBusy == b.localId
+                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Text('Ajukan'),
+                  )
+                else
+                  const Icon(Icons.schedule, size: 18, color: KC.muted),
+              ]),
             ),
-        ],
-      );
+          ),
+      ],
+    );
+  }
+
+  /// Tanggal yang ditampilkan di kartu bundel.
+  ///
+  /// Urutan sumbernya: tanggal kunjungan (Monev pertama) → tanggal dibuat → kosong. Tanggal
+  /// kunjungan lebih bermakna untuk petugas daripada waktu bundel dibuat di HP.
+  String _bundleDateLabel(KebunBundle b) {
+    final visit = bundleVisitDate(b);
+    final raw = visit.isNotEmpty ? visit : b.createdAt;
+    final t = DateTime.tryParse(raw);
+    if (t == null) return raw.isEmpty ? 'tanggal belum ada' : raw;
+    return '${t.day} ${_bulan3[t.month - 1]}${t.year == DateTime.now().year ? '' : ' ${t.year}'}';
+  }
 
   /// Buka kebun bundel: langsung ke Monev (di situ semua bagian dikumpulkan per kunjungan).
   Future<void> _openBundle(KebunBundle b) async {
@@ -1334,7 +1431,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _home() {
     final now = widget.now ?? DateTime.now();
-    final all = buildHomeItems(_acq, _gap, widget.submit, pkg: _pkg);
+    final all = buildHomeItems(_acq, _gap, widget.submit, pkg: _pkg, bundles: _bundles);
     return ListView(
       key: const Key('homeList'),
       padding: const EdgeInsets.only(bottom: 26),
@@ -1488,7 +1585,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _akun() {
     final u = widget.user, b = widget.data, s = widget.submit;
-    final all = buildHomeItems(_acq, _gap, s, pkg: _pkg);
+    final all = buildHomeItems(_acq, _gap, s, pkg: _pkg, bundles: _bundles);
     final sent = all.where((i) => i.st != SubSt.draft && i.st != SubSt.fail).length;
     final fail = all.where((i) => i.st == SubSt.fail).length;
     return ListView(
