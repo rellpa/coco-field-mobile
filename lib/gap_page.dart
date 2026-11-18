@@ -345,6 +345,21 @@ class _GapPageState extends State<GapPage> {
 
   Future<void> _delete() async {
     final d = _active!;
+    // Kebun bundel: isi GAP sudah diserap ke bundel (doc 156), jadi hapus draft saja tidak mengubah
+    // apa pun di hub. Bundel yang sudah masuk NocoBase juga tidak boleh dihapus (owner 2026-11-19).
+    KebunBundle? bundle;
+    if (isBundleKebunId(d.kebunId)) {
+      final uid = widget.userId ?? 0;
+      final bs = BundleStore(store: widget.store, userId: uid);
+      bundle = await bs.get(d.kebunId);
+      if (bundle != null) {
+        final blocker = bundleDeleteBlocker(bundle);
+        if (blocker != null) {
+          if (mounted) setState(() => _message = blocker);
+          return;
+        }
+      }
+    }
     final saved = _drafts.any((x) => x.id == d.id);
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Hapus draft Assessment GAP?'),
@@ -365,6 +380,11 @@ class _GapPageState extends State<GapPage> {
       return;
     }
     widget.evidenceStore.removeOrphans({for (final x in next) x.id}).catchError((_) {});
+    // Bagian GAP di bundel ikut dihapus: itu satu-satunya GAP untuk kunjungan ini.
+    if (bundle != null) {
+      bundleRemoveSection(bundle, 'gap');
+      await BundleStore(store: widget.store, userId: widget.userId ?? 0).put(bundle);
+    }
     if (!mounted) return;
     setState(() { _drafts = next; _active = null; _savedJson = ''; });
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Assessment GAP dihapus')));

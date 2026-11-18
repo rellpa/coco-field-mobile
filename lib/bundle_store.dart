@@ -23,6 +23,20 @@ import 'monev.dart' show monevAvail;
 /// Status bundel. `LOKAL` = masih di perangkat, belum diajukan.
 enum BundleStatus { lokal, menungguAcc, ditolak }
 
+/// Boleh dihapus dari HP?
+///
+/// Owner 2026-11-19: "untuk yg statusnya sudah 'menunggu review' tidak bisa dihapus karena sudah
+/// masuk di Nocobase". Bundel yang sudah diajukan punya baris `mobile_submission` di server —
+/// menghapusnya dari HP hanya membuat petugas mengira pengajuannya hilang, padahal reviewer masih
+/// memprosesnya. Bundel DITOLAK masih boleh dihapus: isinya tidak dipakai lagi di server.
+bool bundleCanDelete(KebunBundle b) => b.status != BundleStatus.menungguAcc;
+
+/// Alasan tombol hapus dimatikan (`null` = boleh dihapus).
+String? bundleDeleteBlocker(KebunBundle b) => b.status == BundleStatus.menungguAcc
+    ? 'Sudah masuk NocoBase dan sedang direview. Tidak bisa dihapus dari HP.'
+    : null;
+
+
 const _statusCode = {
   BundleStatus.lokal: 'LOKAL',
   BundleStatus.menungguAcc: 'MENUNGGU_ACC',

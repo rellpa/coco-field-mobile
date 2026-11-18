@@ -338,10 +338,35 @@ class _MonevPageState extends State<MonevPage> {
   }
 
   Future<void> _delete(MonevDraft d) async {
+    // Kebun bundel: isi modul sudah diserap ke bundel (doc 156), jadi menghapus draft saja tidak
+    // mengubah apa pun di hub — bagiannya tetap tercentang. Hapus juga bagiannya dari bundel.
+    if (isBundleKebunId(d.kebunId)) {
+      final blocker = await _bundleDeleteBlocker(d.kebunId);
+      if (blocker != null) {
+        setState(() => _msg = blocker);
+        return;
+      }
+      final uid = widget.userId ?? widget.user.id;
+      final bs = BundleStore(store: widget.store, userId: uid);
+      final b = await bs.get(d.kebunId);
+      if (b != null) {
+        for (final s in d.activeSections) {
+          bundleRemoveSection(b, s);
+        }
+        await bs.put(b);
+      }
+    }
     _drafts = [for (final x in _drafts) if (x.id != d.id) x];
     await _ms.write(_drafts);
     await widget.evidenceStore.removeOrphans({for (final x in _drafts) x.id});
     setState(() => _msg = 'Draft dihapus');
+  }
+
+  /// Bundel yang sudah masuk NocoBase tidak boleh dihapus dari HP (owner 2026-11-19).
+  Future<String?> _bundleDeleteBlocker(String kebunId) async {
+    final uid = widget.userId ?? widget.user.id;
+    final b = await BundleStore(store: widget.store, userId: uid).get(kebunId);
+    return b == null ? null : bundleDeleteBlocker(b);
   }
 
   /// Riwayat dampingan + baris tanda terima kebun: unduh bila online (disimpan di HP), selain itu pakai simpanan.
@@ -388,11 +413,18 @@ class _MonevPageState extends State<MonevPage> {
     final needDev = d.sections.any((s) => s == 'lp' || s == 'lt' || s == 'vt') || d.stream == 'DEVELOPMENT';
     final dev = !needDev ? null : ro ? await _ms.readDev(d.kebunId) : await _devMeta(d.kebunId);
     if (!mounted) return false;
+    // Kebun bundel yang sudah diajukan: hapus draft dimatikan (owner 2026-11-19).
+    String? delBlocker;
+    if (isBundleKebunId(d.kebunId)) {
+      delBlocker = await _bundleDeleteBlocker(d.kebunId);
+    }
+    if (!mounted) return false;
     final done = await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevForm(
       draft: d, kebun: k, master: _master, gap: widget.gap, today: _today, user: widget.user, ext: _ext, kx: kx, dev: dev,
       location: widget.location, mapTiles: widget.mapTiles, neighbors: _neighbors,
       picker: widget.picker, evidenceStore: widget.evidenceStore, onSave: _save,
       onSubmit: widget.submit == null ? null : _submit, onDelete: _delete,
+      deleteBlocker: delBlocker,
       // Modul tunggal: dari hub kunjungan, petugas sudah memilih satu modul.
       only: only,
     )));
@@ -556,7 +588,7 @@ class _MonevPageState extends State<MonevPage> {
 class MonevForm extends StatefulWidget {
   const MonevForm({super.key, required this.draft, required this.kebun, required this.master, required this.gap,
       required this.today, required this.user, required this.picker, required this.evidenceStore, required this.onSave,
-      required this.onSubmit, required this.onDelete, this.ext, this.kx, this.dev, this.location = const GeolocatorSource(),
+      required this.onSubmit, required this.onDelete, this.deleteBlocker, this.ext, this.kx, this.dev, this.location = const GeolocatorSource(),
       this.mapTiles = true, this.neighbors = const [], this.only});
   /// Modul tunggal yang dibuka (mis. `lt`). Bila diisi: hanya bagian ini yang ditampilkan, tanpa
   /// langkah "Umum", tanpa stepper, tanpa chip "Bagian yang diisi" — karena petugas sudah memilih
@@ -582,6 +614,9 @@ class MonevForm extends StatefulWidget {
   final Future<void> Function(MonevDraft) onSave;
   final Future<String?> Function(MonevDraft)? onSubmit;
   final Future<void> Function(MonevDraft) onDelete;
+  /// Alasan hapus draft dimatikan (`null` = boleh). Diisi untuk kebun bundel yang sudah masuk
+  /// NocoBase: pengajuannya sudah ada di server, jadi menghapus di HP akan menyesatkan.
+  final String? deleteBlocker;
   @override
   State<MonevForm> createState() => _MonevFormState();
 }
@@ -804,7 +839,10 @@ class _MonevFormState extends State<MonevForm> {
           overflow: TextOverflow.ellipsis), actions: [
         if (!_ro)
           IconButton(key: const Key('monevDelete'), tooltip: 'Hapus draft', icon: const Icon(Icons.delete_outline),
-              onPressed: _busy ? null : () async { await widget.onDelete(d); if (context.mounted) Navigator.pop(context); }),
+              // Bundel yang sudah masuk NocoBase tidak boleh dihapus dari HP (owner 2026-11-19):
+              // pengajuannya sudah ada di server dan sedang direview, jadi menghapus di HP hanya
+              // membuat petugas mengira pengajuannya hilang.
+              onPressed: _busy || widget.deleteBlocker != null ? null : () async { await widget.onDelete(d); if (context.mounted) Navigator.pop(context); }),
       ]),
       bottomNavigationBar: SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),

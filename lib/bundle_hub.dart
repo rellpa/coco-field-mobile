@@ -65,6 +65,7 @@ class BundleHubPage extends StatefulWidget {
     required this.onFill,
     this.onSubmit,
     this.reload,
+    this.onDelete,
     this.today,
   });
 
@@ -79,6 +80,11 @@ class BundleHubPage extends StatefulWidget {
   final Future<String?> Function(KebunBundle bundle)? onSubmit;
   /// Ambil isi bundle terbaru dari simpanan HP.
   final Future<KebunBundle?> Function()? reload;
+  /// Hapus bundle dari HP. `null` = tidak bisa menghapus dari layar ini.
+  ///
+  /// Owner 2026-11-19: bundle yang sudah "menunggu review" TIDAK boleh dihapus karena sudah masuk
+  /// NocoBase — hub tetap menampilkan tombol tapi mematikannya ([bundleDeleteBlocker]).
+  final Future<void> Function(KebunBundle bundle)? onDelete;
   final DateTime? today;
 
   @override
@@ -186,8 +192,53 @@ class _BundleHubPageState extends State<BundleHubPage> {
                   style: TextStyle(fontSize: 12.5, color: KC.muted))),
         const SizedBox(height: 18),
         _footer(context, bundle, blocker, filled),
+        if (widget.onDelete != null) ...[
+          const SizedBox(height: 14),
+          _deleteRow(context, bundle),
+        ],
       ]),
     );
+  }
+
+  /// Hapus bundle dari HP. Dimatikan (dengan alasannya) kalau sudah masuk NocoBase.
+  Widget _deleteRow(BuildContext context, KebunBundle bundle) {
+    final blocker = bundleDeleteBlocker(bundle);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (blocker != null)
+        Padding(padding: const EdgeInsets.only(bottom: 6),
+            child: Text(blocker, key: const Key('hubDeleteBlocker'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11.5, color: KC.muted))),
+      TextButton.icon(
+        key: const Key('hubDelete'),
+        onPressed: blocker != null || _sending ? null : () => _delete(context, bundle),
+        icon: const Icon(Icons.delete_outline, size: 18),
+        label: const Text('Hapus kunjungan ini'),
+        style: TextButton.styleFrom(foregroundColor: KC.error),
+      ),
+    ]);
+  }
+
+  Future<void> _delete(BuildContext context, KebunBundle bundle) async {
+    final onDelete = widget.onDelete;
+    if (onDelete == null) return;
+    final n = bundleFilledSections(bundle).length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Hapus kunjungan ini?'),
+        content: Text('${bundle.petaniNama.isEmpty ? 'Kebun baru' : bundle.petaniNama}'
+            '${n == 0 ? '' : ' beserta isi $n bagian'} dihapus dari perangkat. Tidak bisa dibatalkan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+          TextButton(key: const Key('hubConfirmDelete'), onPressed: () => Navigator.pop(c, true),
+              child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await onDelete(bundle);
+    if (mounted) Navigator.pop(context);
   }
 
   Widget _row(BuildContext context, BundleHubItem it) => Padding(

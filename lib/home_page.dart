@@ -519,6 +519,12 @@ class _HomePageState extends State<HomePage> {
           return null;
         }
       },
+      // Hapus kunjungan dari HP. Bundel yang sudah masuk NocoBase dimatikan di hub
+      // (owner 2026-11-19: "yang statusnya sudah menunggu review tidak bisa dihapus").
+      onDelete: (b) async {
+        await BundleStore(store: widget.store, userId: u.id).remove(b.localId);
+        await _load();
+      },
     )));
     if (mounted) _load();
   }

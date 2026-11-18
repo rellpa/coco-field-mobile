@@ -190,6 +190,23 @@ KebunBundle bundleAbsorbGap(KebunBundle b, Map<String, dynamic> gapPayload, {req
   return b;
 }
 
+/// Hapus satu bagian dari bundel. `false` = bagian itu memang tidak ada isinya.
+///
+/// Kenapa perlu: "Hapus draft" di form modul dulu hanya menghapus draft Monev/GAP di HP, sedangkan
+/// isinya sudah diserap ke bundel (doc 156). Petugas menekan hapus, kembali ke hub, dan bagian itu
+/// masih tercentang — terlihat seperti tombolnya tidak bekerja (owner 2026-11-19).
+bool bundleRemoveSection(KebunBundle b, String key) {
+  if (!bundleSectionKeys.contains(key)) return false;
+  final had = b.sections.containsKey(key);
+  b.sections.remove(key);
+  // Tanggal kunjungan ikut dibuang kalau tidak ada bagian lain yang tersisa, supaya bundel kembali
+  // seperti baru dibuat dan tidak muncul sebagai "kunjungan kosong bertanggal".
+  final masihAda = [for (final k in bundleSectionKeys) if (b.sections.containsKey(k)) k];
+  if (masihAda.isEmpty) b.sections.remove('_tanggal_monev');
+  b.updatedAt = DateTime.now().toUtc().toIso8601String();
+  return had;
+}
+
 /// Serap payload Monev ke bundel: hanya bagian yang dicantumkan `sections` yang diserap.
 ///
 /// Satu Monev bisa memuat beberapa bagian sekaligus. Masing-masing ditaruh sebagai kunci tersendiri
