@@ -8,7 +8,8 @@ import 'dart:convert';
 import 'package:coco/bundle_store.dart';
 import 'package:coco/gap_page.dart';
 import 'package:coco/home_page.dart';
-import 'package:coco/main.dart' show DraftStore;
+import 'package:coco/gap.dart' show GapDraft;
+import 'package:coco/main.dart' show DraftStore, AcquisitionDraft;
 import 'package:coco/server.dart' show SessionUser;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,33 +104,109 @@ void main() {
     });
   });
 
-  group('bundel yang sudah diajukan masuk daftar pengajuan', () {
-    test('bundel LOKAL tidak masuk (bukan pengajuan), bundel terkirim masuk', () {
-      final out = buildHomeItems(const [], const [], null, bundles: [
-        _b('bd-lokal'),
-        _b('bd-kirim', st: BundleStatus.menungguAcc, submissionId: 'sub-1'),
-      ]);
-      expect(out.where((i) => i.bundleId == 'bd-lokal'), isEmpty,
-          reason: 'bundel lokal belum pengajuan, tempatnya di kartu BUNDLE KEBUN BARU');
+  group('bundel masuk daftar pengajuan (owner 2026-11-18: digabung, biar ga bingung)', () {
+    test('bundel LOKAL ikut masuk sebagai Draft — bukan disembunyikan', () {
+      final out = buildHomeItems(const [], const [], null, bundles: [_b('bd-lokal')]);
+      final lokal = out.singleWhere((i) => i.bundleId == 'bd-lokal');
+      expect(lokal.st, SubSt.draft, reason: 'belum diajukan = Draft, sama seperti draft lain');
+      expect(lokal.prog, 0);
+      expect(lokal.of, greaterThan(0), reason: 'penyebut progress = jumlah bagian yang boleh diisi');
+    });
+
+    test('bundel terkirim memakai id mobile_submission, bukan localId', () {
+      final out = buildHomeItems(const [], const [], null,
+          bundles: [_b('bd-kirim', st: BundleStatus.menungguAcc, submissionId: 'sub-1')]);
       final kirim = out.singleWhere((i) => i.bundleId == 'bd-kirim');
-      expect(kirim.id, 'sub-1', reason: 'id yang dipakai = id mobile_submission, bukan localId');
+      expect(kirim.id, 'sub-1');
       expect(kirim.title, contains('Pak Tani'));
-      // tahun tanam 2026 → PRESERVATION (stream dihitung dari tahun, bukan dikarang)
       expect(kirim.sub, contains('PRESERVATION'));
       expect(kirim.bundleId, 'bd-kirim');
       expect(kirim.gap, isFalse);
+      expect(kirim.kind, ItemKind.bundle);
       expect(kirim.code, startsWith('BDL-'));
+      expect(kirim.st, SubSt.review, reason: 'menunggu ACC = sudah diterima server');
     });
 
     test('bundel ditolak tampil sebagai DITOLAK supaya petugas tahu harus koreksi', () {
-      final out = buildHomeItems(const [], const [], null, bundles: [
-        _b('bd-rej', st: BundleStatus.ditolak, submissionId: 'sub-9'),
-      ]);
-      expect(out.single.st.name, 'rej');
+      final out = buildHomeItems(const [], const [], null,
+          bundles: [_b('bd-rej', st: BundleStatus.ditolak, submissionId: 'sub-9')]);
+      expect(out.single.st, SubSt.rej);
     });
 
     test('tanpa bundel, daftar pengajuan tidak berubah', () {
       expect(buildHomeItems(const [], const [], null), isEmpty);
+    });
+  });
+
+  group('filter jenis + sort (owner: biar enak navigatenya)', () {
+    final acq = buildHomeItems(
+      [const AcquisitionDraft(petani: 'Pak Tani', savedAt: '2026-11-10T02:00:00Z')],
+      const [],
+      null,
+    );
+    final items = buildHomeItems(
+      [const AcquisitionDraft(petani: 'Pak Tani', savedAt: '2026-11-10T02:00:00Z')],
+      [
+        GapDraft(id: 'g1', kebunId: 'kb-1', kebunLabel: 'KB-1', scope: 'DEV',
+            packageVersion: 1, configId: 'cfg', createdAt: '2026-11-16T02:00:00Z'),
+      ],
+      null,
+      bundles: [
+        _b('bd-1', createdAt: '2026-11-18T02:00:00Z'),
+        _b('bd-2', createdAt: '2026-11-12T02:00:00Z'),
+      ],
+    );
+
+    test('semua baris punya jenis yang benar', () {
+      expect(acq.single.kind, ItemKind.akuisisi);
+      expect([for (final i in items) i.kind].toSet(),
+          {ItemKind.akuisisi, ItemKind.gap, ItemKind.bundle});
+    });
+
+    test('filter jenis menyaring tepat satu jenis, null = semua', () {
+      expect(filterHomeItems(items, 'all', kind: ItemKind.bundle).length, 2);
+      expect(filterHomeItems(items, 'all', kind: ItemKind.gap).length, 1);
+      expect(filterHomeItems(items, 'all', kind: ItemKind.akuisisi).length, 1);
+      expect(filterHomeItems(items, 'all').length, items.length);
+    });
+
+    test('filter status dan filter jenis bisa dipakai bersamaan', () {
+      // dua bundle keduanya Draft (LOKAL) → filter 'act' (perlu tindakan) harus menyertakan keduanya
+      expect(filterHomeItems(items, 'act', kind: ItemKind.bundle).length, 2);
+      // tidak ada bundle berstatus selesai
+      expect(filterHomeItems(items, 'selesai', kind: ItemKind.bundle), isEmpty);
+    });
+
+    test('sort terbaru: tanggal paling baru di atas', () {
+      final s = sortHomeItems(items, HomeSort.terbaru);
+      expect(s.first.bundleId, 'bd-1', reason: '18 Nov paling baru');
+    });
+
+    test('sort terlama: kebalikan terbaru', () {
+      final a = [for (final i in sortHomeItems(items, HomeSort.terbaru)) i.id];
+      final b = [for (final i in sortHomeItems(items, HomeSort.terlama)) i.id];
+      expect(b, a.reversed.toList());
+    });
+
+    test('sort jenis: kelompok akuisisi → gap → bundle', () {
+      final s = [for (final i in sortHomeItems(items, HomeSort.jenis)) i.kind];
+      expect(s.first, ItemKind.akuisisi);
+      expect(s.last, ItemKind.bundle);
+      // dan di dalam satu jenis, yang terbaru tetap di atas
+      final b = [for (final i in sortHomeItems(items, HomeSort.jenis)) if (i.kind == ItemKind.bundle) i.bundleId];
+      expect(b, ['bd-1', 'bd-2']);
+    });
+
+    test('sort nama: alfabetis', () {
+      final s = [for (final i in sortHomeItems(items, HomeSort.nama)) i.title.toLowerCase()];
+      final sorted = [...s]..sort();
+      expect(s, sorted);
+    });
+
+    test('sort tidak mengubah daftar aslinya', () {
+      final before = [for (final i in items) i.id];
+      sortHomeItems(items, HomeSort.terlama);
+      expect([for (final i in items) i.id], before);
     });
   });
 

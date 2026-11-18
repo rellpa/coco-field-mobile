@@ -24,6 +24,7 @@ import 'server.dart';
 import 'session.dart';
 import 'sl.dart' show slCanInput;
 import 'sl_page.dart';
+import 'pengajuan_filter.dart';
 import 'theme.dart';
 
 /// Beranda v2 (mockup Stella s2 opsi B+C): dua tombol besar, kotak ringkasan
@@ -54,6 +55,22 @@ SubSt subStFromServer(String s) => switch (s) {
   _ => SubSt.review,
 };
 
+/// Status bundel di HP → status baris pengajuan.
+///
+/// Owner 2026-11-18: bundel lokal HARUS tampil sebagai Draft (belum diajukan), bukan "menunggu
+/// review" — dulu tidak pernah muncul sama sekali sehingga petugas tidak tahu bundelnya masih
+/// tertahan di HP. Menunggu ACC = sudah diterima server; Ditolak = perlu dikoreksi.
+SubSt subStFromBundle(BundleStatus s) => switch (s) {
+  BundleStatus.lokal => SubSt.draft,
+  BundleStatus.menungguAcc => SubSt.review,
+  BundleStatus.ditolak => SubSt.rej,
+};
+
+/// Jenis baris pengajuan — dasar filter "Jenis" di daftar pengajuan.
+///
+/// Dipakai supaya petugas bisa memisahkan bundle dari akuisisi/GAP saat daftarnya sudah panjang.
+enum ItemKind { akuisisi, gap, bundle }
+
 String _group(SubSt s) => switch (s) {
   SubSt.draft => 'draft',
   SubSt.fail => 'kirim',
@@ -61,6 +78,51 @@ String _group(SubSt s) => switch (s) {
   _ => 'proses',
 };
 bool _needAct(SubSt s) => s == SubSt.draft || s == SubSt.fail || s == SubSt.rej;
+
+/// Urutan daftar pengajuan. Owner 2026-11-18: "bisa ditambahin filter dan sort biar enak
+/// navigatenya" — sort dipisah dari filter supaya bisa dipakai bersama filter apa pun.
+enum HomeSort { terbaru, terlama, jenis, nama }
+
+const homeSortLabels = <HomeSort, String>{
+  HomeSort.terbaru: 'Terbaru',
+  HomeSort.terlama: 'Terlama',
+  HomeSort.jenis: 'Jenis',
+  HomeSort.nama: 'Nama',
+};
+
+/// Saring baris pengajuan menurut filter status + filter jenis.
+///
+/// [kind] `null` = semua jenis. Status memakai [matchFilter] yang sudah ada supaya chip angka di
+/// atas daftar dan daftar penuh tidak pernah berbeda pendapat.
+List<HomeItem> filterHomeItems(List<HomeItem> all, String flt, {ItemKind? kind}) => [
+      for (final i in all)
+        if (matchFilter(i, flt) && (kind == null || i.kind == kind)) i,
+    ];
+
+/// Urutkan baris pengajuan. Baris tanpa waktu ditaruh paling belakang pada urutan waktu supaya
+/// draft yang belum punya tanggal tidak menutupi yang sudah jelas tanggalnya.
+List<HomeItem> sortHomeItems(List<HomeItem> list, HomeSort sort) => [...list]..sort((a, b) {
+      switch (sort) {
+        case HomeSort.jenis:
+          final c = a.kind.index.compareTo(b.kind.index);
+          return c != 0 ? c : _byTimeDesc(a, b);
+        case HomeSort.nama:
+          final c = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          return c != 0 ? c : _byTimeDesc(a, b);
+        case HomeSort.terbaru:
+          return _byTimeDesc(a, b);
+        case HomeSort.terlama:
+          return -_byTimeDesc(a, b);
+      }
+    });
+
+int _byTimeDesc(HomeItem a, HomeItem b) {
+  final x = a.time, y = b.time;
+  if (x == null && y == null) return 0;
+  if (x == null) return 1;
+  if (y == null) return -1;
+  return y.compareTo(x);
+}
 
 class HomeItem {
   const HomeItem({
@@ -90,6 +152,9 @@ class HomeItem {
   /// `localId` bundel bila baris ini berasal dari bundel (owner 2026-11-18). Kosong = draft biasa.
   /// Dipakai untuk membuka hub kunjungan, bukan editor akuisisi/GAP.
   final String? bundleId;
+
+  /// Jenis baris — dipakai filter "Jenis" di daftar pengajuan.
+  ItemKind get kind => bundleId != null ? ItemKind.bundle : (gap ? ItemKind.gap : ItemKind.akuisisi);
 
   String get code => bundleId != null
       ? 'BDL-${id.length >= 6 ? id.substring(0, 6).toUpperCase() : id}'
@@ -183,13 +248,15 @@ List<HomeItem> buildHomeItems(
     );
   }
   out.sort((a, b) => (b.time ?? DateTime(0)).compareTo(a.time ?? DateTime(0)));
-  // Bundel: yang sudah diajukan masuk daftar ini seperti pengajuan lain. Bundel yang masih LOKAL
-  // tidak masuk — itu belum pengajuan, dan tempatnya di kartu "BUNDLE KEBUN BARU".
+  // Bundel: SEMUA bundel masuk daftar ini (owner 2026-11-18: "digabung di pengajuan aja deh biar ga
+  // bingung"). Bundel lokal berstatus DRAFT — itu memang pengajuan yang belum dikirim, sama seperti
+  // draft akuisisi/GAP. Section terpisah "BUNDLE KEBUN BARU" dihapus supaya tidak ada dua tempat
+  // membaca hal yang sama.
   for (final b in bundles) {
-    if (b.status == BundleStatus.lokal) continue;
     final id = b.submissionId.trim().isNotEmpty ? b.submissionId.trim() : b.localId;
     final e = submit?.status(id);
     final filled = bundleFilledSections(b);
+    final allowed = bundleAllowedSections(b);
     out.add(
       HomeItem(
         gap: false,
@@ -198,14 +265,14 @@ List<HomeItem> buildHomeItems(
         title: 'Bundle · ${b.petaniNama.isEmpty ? 'petani belum diisi' : b.petaniNama}',
         sub: [
           bundleStreamCode(b.tahunTanam),
-          filled.isEmpty ? 'hanya akuisisi' : '${filled.length} bagian',
           if (b.kampungNama.isNotEmpty) b.kampungNama,
+          filled.isEmpty ? 'hanya akuisisi' : '${filled.length}/${allowed.length} bagian',
         ].join(' · '),
-        // Status bundel di HP: MENUNGGU_ACC = sudah dikirim, DITOLAK = perlu dikoreksi.
-        // `review_status` server (kalau sudah ada) tetap didahulukan, sama seperti draft lain.
-        st: e == null
-            ? (b.status == BundleStatus.ditolak ? SubSt.rej : SubSt.review)
-            : _stOf(submit, id),
+        // Bug yang diperbaiki di sini (owner 2026-11-18): bundel yang SUDAH diajukan dulu tampil
+        // seperti sedang memuat karena statusnya tidak pernah dibaca dari server.
+        st: e != null ? _stOf(submit, id) : subStFromBundle(b.status),
+        prog: filled.isEmpty ? 0 : filled.length,
+        of: allowed.length,
         time: DateTime.tryParse(e?.at ?? '') ??
             DateTime.tryParse(bundleVisitDate(b)) ??
             DateTime.tryParse(b.createdAt),
@@ -280,16 +347,16 @@ bool matchFilter(HomeItem i, String flt) =>
 class _HomePageState extends State<HomePage> {
   int _tab = 0;
   String _flt = 'all';
+  /// Filter jenis + urutan daftar pengajuan (owner 2026-11-18: bundle digabung ke sini, perlu
+  /// dipisah lagi biar enak dinavigasi).
+  ItemKind? _kind;
+  HomeSort _sort = HomeSort.terbaru;
   List<AcquisitionDraft> _acq = [];
   List<GapDraft> _gap = [];
   /// Cache task DOP/SL di HP (`dop:<uid>`) — dipakai kartu "Hari ini".
   List<DopTask> _tasks = [];
   /// Bundel kebun baru (doc 140): kebun yang belum terdaftar, diisi penuh lalu diajukan sekali.
   List<KebunBundle> _bundles = [];
-  /// localId bundel yang sedang dikirim (tombol ditahan).
-  String _bundleBusy = '';
-  /// Urutan daftar bundel (owner 2026-11-18: terbaru dulu, bisa diganti jadi tanggal).
-  BundleSort _bundleSort = BundleSort.terbaru;
   bool _loading = true;
   String _loadError = '';
   late final InstallSupport _inst = widget.install ?? InstallSupport.detect();
@@ -878,98 +945,6 @@ class _HomePageState extends State<HomePage> {
       );
 
   /// 4 menu kerja dalam grid 2×2 di dalam section MODUL.
-  /// Bundel kebun baru (doc 140): satu kunjungan, satu ACC.
-  ///
-  /// Ditampilkan terpisah dari daftar pengajuan karena statusnya berbeda: bundel belum tentu
-  /// terkirim, dan yang bisa diajukan hanya bundel berstatus LOKAL / DITOLAK.
-  ///
-  /// Owner 2026-11-18: urut terbaru dulu + tampilkan tanggalnya, dan tanggalnya bisa dipilih
-  /// sebagai urutan. Urutan disimpan di state supaya tidak berubah tiap rebuild.
-  Widget _bundlesCard() {
-    final sorted = bundleSorted(_bundles, _bundleSort);
-    return _section(
-      'BUNDLE KEBUN BARU',
-      Icons.inventory_2_outlined,
-      key: const Key('bundleList'),
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        InkWell(
-          key: const Key('bundleSort'),
-          onTap: () => setState(() => _bundleSort = _bundleSort == BundleSort.terbaru ? BundleSort.tanggal : BundleSort.terbaru),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(color: KC.greenSoft, borderRadius: BorderRadius.circular(20)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.swap_vert, size: 12, color: KC.green),
-              const SizedBox(width: 3),
-              Text(_bundleSort == BundleSort.terbaru ? 'Terbaru' : 'Tanggal',
-                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: KC.green)),
-            ]),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text('${_bundles.length} bundle',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: KC.green)),
-      ]),
-      children: [
-        for (final b in sorted)
-          InkWell(
-            key: Key('bundle-${b.localId}'),
-            onTap: () => _openBundle(b),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(
-                      [bundleCode(b.status), if (b.petaniNama.isNotEmpty) b.petaniNama,
-                        if (b.kampungNama.isNotEmpty) b.kampungNama].join(' · '),
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      [
-                        // Tanggal kunjungan (owner 2026-11-18): sebelumnya kartu ini tidak
-                        // menampilkan tanggal sama sekali, jadi tidak ada cara membedakan
-                        // kunjungan lama dan baru.
-                        _bundleDateLabel(b),
-                        bundleStreamCode(b.tahunTanam),
-                        if (bundleFilledSections(b).isNotEmpty) '${bundleFilledSections(b).length} bagian',
-                      ].join(' · '),
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11.5, color: KC.muted),
-                    ),
-                  ]),
-                ),
-                if (bundleSubmitBlocker(b) == null)
-                  TextButton(
-                    key: Key('bundleSubmit-${b.localId}'),
-                    onPressed: _bundleBusy == b.localId ? null : () => _submitBundle(b),
-                    child: _bundleBusy == b.localId
-                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Text('Ajukan'),
-                  )
-                else
-                  const Icon(Icons.schedule, size: 18, color: KC.muted),
-              ]),
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// Tanggal yang ditampilkan di kartu bundel.
-  ///
-  /// Urutan sumbernya: tanggal kunjungan (Monev pertama) → tanggal dibuat → kosong. Tanggal
-  /// kunjungan lebih bermakna untuk petugas daripada waktu bundel dibuat di HP.
-  String _bundleDateLabel(KebunBundle b) {
-    final visit = bundleVisitDate(b);
-    final raw = visit.isNotEmpty ? visit : b.createdAt;
-    final t = DateTime.tryParse(raw);
-    if (t == null) return raw.isEmpty ? 'tanggal belum ada' : raw;
-    return '${t.day} ${_bulan3[t.month - 1]}${t.year == DateTime.now().year ? '' : ' ${t.year}'}';
-  }
-
   /// Buka kebun bundel: langsung ke Monev (di situ semua bagian dikumpulkan per kunjungan).
   Future<void> _openBundle(KebunBundle b) async {
     final u = widget.user;
@@ -999,7 +974,6 @@ class _HomePageState extends State<HomePage> {
       ],
     ));
     if (ok != true || !mounted) return null; // dibatalkan user, bukan kegagalan
-    setState(() => _bundleBusy = b.localId);
     try {
       final cid = bundleClientId(b);
       await svc.submit(id: cid, kind: 'BUNDLE',
@@ -1032,7 +1006,6 @@ class _HomePageState extends State<HomePage> {
     } catch (e) {
       return 'Belum terkirim: $e';
     } finally {
-      if (mounted) setState(() => _bundleBusy = '');
       await _load();
     }
   }
@@ -1182,9 +1155,21 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
-  /// PENGAJUAN versi ringkas: angka filter + 3 item terbaru + jalan ke daftar penuh.
+  /// Jumlah baris per jenis untuk chip filter.
+  ///
+  /// Sengaja menghitung dari SEMUA baris (bukan yang sudah difilter status) supaya angkanya tidak
+  /// berubah-ubah saat petugas berpindah chip status — chip jenis jadi tidak membingungkan.
+  Map<ItemKind, int> _kindCounts(List<HomeItem> all) {
+    final m = <ItemKind, int>{};
+    for (final i in all) {
+      m[i.kind] = (m[i.kind] ?? 0) + 1;
+    }
+    return m;
+  }
+
+  /// PENGAJUAN versi ringkas: angka filter + jenis/urutan + 3 item terbaru + jalan ke daftar penuh.
   Widget _pengajuanSection(List<HomeItem> all, DateTime now) {
-    final list = all.where((i) => matchFilter(i, _flt)).toList();
+    final list = sortHomeItems(filterHomeItems(all, _flt, kind: _kind), _sort);
     final preview = list.take(homePreview).toList();
     final rest = list.length - preview.length;
     return _section(
@@ -1196,8 +1181,18 @@ class _HomePageState extends State<HomePage> {
       ),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
           child: StatFilterCard(all: all, flt: _flt, onPick: (k) => setState(() => _flt = k)),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+          child: PengajuanFilterBar(
+            kind: _kind,
+            sort: _sort,
+            counts: _kindCounts(all),
+            onKind: (k) => setState(() => _kind = k),
+            onSort: (v) => setState(() => _sort = v),
+          ),
         ),
         if (preview.isEmpty)
           _empty(
@@ -1240,6 +1235,8 @@ class _HomePageState extends State<HomePage> {
           all: all,
           now: now,
           initialFilter: _flt,
+          initialKind: _kind,
+          initialSort: _sort,
           rowBuilder: (i, last) => _row(i, now, last: last),
         ),
       ),
@@ -1264,13 +1261,19 @@ class _HomePageState extends State<HomePage> {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: i.gap ? const Color(0xFFEAF1F8) : KC.greenSoft,
+                // Bundel dibedakan dari akuisisi: dulu bundel tampil dengan ikon yang sama persis,
+                // jadi saat digabung ke PENGAJUAN petugas tidak bisa membedakan mana kunjungan lengkap.
+                color: i.bundleId != null
+                    ? const Color(0xFFF3EEFA)
+                    : (i.gap ? const Color(0xFFEAF1F8) : KC.greenSoft),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
-                i.gap ? Icons.assignment_outlined : Icons.pentagon_outlined,
+                i.bundleId != null
+                    ? Icons.inventory_2_outlined
+                    : (i.gap ? Icons.assignment_outlined : Icons.pentagon_outlined),
                 size: 20,
-                color: i.gap ? KC.blue : KC.green,
+                color: i.bundleId != null ? const Color(0xFF7A5AA8) : (i.gap ? KC.blue : KC.green),
               ),
             ),
             const SizedBox(width: 12),
@@ -1450,7 +1453,6 @@ class _HomePageState extends State<HomePage> {
         if (widget.user != null && widget.data == null && !widget.syncing)
           _alert('Data kerja belum terunduh', 'Ketuk tombol perbarui di kanan atas saat ada sinyal.', bad: false),
         if (widget.offlineMap != null) _mapStatus(widget.offlineMap!),
-        if (_bundles.isNotEmpty) _bundlesCard(),
         _actions(),
         if (_loading)
           const Padding(
@@ -1819,11 +1821,17 @@ class PengajuanPage extends StatefulWidget {
     required this.now,
     required this.rowBuilder,
     this.initialFilter = 'all',
+    this.initialKind,
+    this.initialSort = HomeSort.terbaru,
   });
   final List<HomeItem> all;
   final DateTime now;
   final Widget Function(HomeItem item, bool last) rowBuilder;
   final String initialFilter;
+
+  /// Filter/sort yang dibawa dari beranda supaya daftar penuh tidak "mereset" pilihan petugas.
+  final ItemKind? initialKind;
+  final HomeSort initialSort;
 
   @override
   State<PengajuanPage> createState() => _PengajuanPageState();
@@ -1832,6 +1840,8 @@ class PengajuanPage extends StatefulWidget {
 class _PengajuanPageState extends State<PengajuanPage> {
   final _q = TextEditingController();
   late String _flt = widget.initialFilter;
+  late ItemKind? _kind = widget.initialKind;
+  late HomeSort _sort = widget.initialSort;
 
   @override
   void initState() {
@@ -1845,12 +1855,21 @@ class _PengajuanPageState extends State<PengajuanPage> {
     super.dispose();
   }
 
+  Map<ItemKind, int> _kindCounts() {
+    final m = <ItemKind, int>{};
+    for (final i in widget.all) {
+      m[i.kind] = (m[i.kind] ?? 0) + 1;
+    }
+    return m;
+  }
+
   List<HomeItem> get _list {
     final q = _q.text.trim().toLowerCase();
-    return widget.all.where((i) {
-      if (q.isNotEmpty && !'${i.title} ${i.code} ${i.sub}'.toLowerCase().contains(q)) return false;
-      return matchFilter(i, _flt);
-    }).toList();
+    final base = [
+      for (final i in filterHomeItems(widget.all, _flt, kind: _kind))
+        if (q.isEmpty || '${i.title} ${i.code} ${i.sub}'.toLowerCase().contains(q)) i,
+    ];
+    return sortHomeItems(base, _sort);
   }
 
   @override
@@ -1899,7 +1918,15 @@ class _PengajuanPageState extends State<PengajuanPage> {
           ),
           const SizedBox(height: 10),
           StatFilterCard(all: widget.all, flt: _flt, onPick: (k) => setState(() => _flt = k)),
-          if (_flt != 'all' || _q.text.isNotEmpty)
+          const SizedBox(height: 8),
+          PengajuanFilterBar(
+            kind: _kind,
+            sort: _sort,
+            counts: _kindCounts(),
+            onKind: (k) => setState(() => _kind = k),
+            onSort: (v) => setState(() => _sort = v),
+          ),
+          if (_flt != 'all' || _kind != null || _q.text.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(2, 12, 2, 0),
               child: Row(
@@ -1919,7 +1946,10 @@ class _PengajuanPageState extends State<PengajuanPage> {
                     key: const Key('resetFilter'),
                     onTap: () {
                       _q.clear();
-                      setState(() => _flt = 'all');
+                      setState(() {
+                        _flt = 'all';
+                        _kind = null;
+                      });
                     },
                     child: const Text(
                       'Hapus filter',
