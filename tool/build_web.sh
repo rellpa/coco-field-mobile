@@ -16,16 +16,17 @@ export PATH="$HOME/Library/Flutter/flutter/bin:$PATH"
 
 # Penanda build: commit + waktu, ditampilkan di layar login (`appBuildStamp`).
 # Tanpa ini build lama di salah satu URL sulit dibedakan dari bug nyata.
-# Commit ditaruh DI DEPAN (owner 2026-11-18: format lama `mmdd-HHMM` membuat semua build di hari
-# yang sama diawali angka sama, sehingga build baru sulit dibedakan dari build lama).
+# Format sengaja memakai nama bulan (owner 2026-11-18, dua kali salah baca): format angka
+# `mmddHHMM` membuat tanggal 11-18 terbaca seperti nomor versi "1118", sehingga build baru
+# disangka build lama. Commit ditaruh paling depan supaya pembeda utamanya jelas.
 HASH=""
 if git rev-parse --short HEAD >/dev/null 2>&1; then
   HASH="$(git rev-parse --short HEAD)"
   # build yang isinya belum di-commit: tandai jelas, jangan pura-pura jadi commit itu
   if [ -n "$(git status --porcelain)" ]; then HASH="$HASH+dirty"; fi
 fi
-STAMP="$(date -u +%m%d%H%M)"
-if [ -n "$HASH" ]; then STAMP="$HASH-$STAMP"; fi
+STAMP="$(date +'%d %b %H:%M')"
+if [ -n "$HASH" ]; then STAMP="$HASH · $STAMP"; fi
 echo "build stamp: $STAMP"
 
 flutter build web --release --no-web-resources-cdn \
