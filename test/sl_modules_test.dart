@@ -143,19 +143,40 @@ void main() {
           picked: d.modules, streamId: d.streamId, topics: m.topicsFor(d.streamId, keepIds: d.modules.toSet()),
           onChanged: onChanged, locked: locked))));
 
-    testWidgets('modul dipilih dengan mengetuk, ringkasan tampil', (t) async {
+    testWidgets('modul ditambah lewat sheet, chip tampil di form', (t) async {
       List<String>? got;
       final d = _d();
       await pump(t, d, _m(), (v) => got = v);
       await t.pumpAndSettle();
+      expect(find.byKey(const Key('slModEmpty')), findsOneWidget, reason: 'belum ada modul dipilih');
 
+      await t.tap(find.byKey(const Key('slAddMod')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('slMod-t-dev')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('slModDone')));
+      await t.pumpAndSettle();
       expect(got, ['t-dev']);
+    });
+
+    testWidgets('modul terpilih jadi chip dan bisa dihapus per chip', (t) async {
+      List<String>? got;
+      final d = _d(topicIds: ['t-dev', 't-umum']);
+      await pump(t, d, _m(), (v) => got = v);
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('slModChip-t-dev')), findsOneWidget);
+      expect(find.byKey(const Key('slModChip-t-umum')), findsOneWidget);
+
+      await t.tap(find.descendant(of: find.byKey(const Key('slModChip-t-dev')),
+          matching: find.byType(Icon)).first);
+      expect(got, ['t-umum']);
     });
 
     testWidgets('modul nonaktif tidak ditawarkan', (t) async {
       final d = _d();
       await pump(t, d, _m(), (_) {});
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('slAddMod')));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('slMod-t-off')), findsNothing);
     });
@@ -164,16 +185,19 @@ void main() {
       final d = _d(topicIds: ['t-reh']);
       await pump(t, d, _m(), (_) {});
       await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('slAddMod')));
+      await t.pumpAndSettle();
       expect(find.text('stream lain'), findsOneWidget);
     });
 
-    testWidgets('terkunci: ketuk tidak mengubah pilihan', (t) async {
-      List<String>? got;
+    testWidgets('terkunci: tidak ada tombol tambah, chip tanpa tombol hapus', (t) async {
       final d = _d(topicIds: ['t-dev']);
-      await pump(t, d, _m(), (v) => got = v, locked: true);
+      await pump(t, d, _m(), (_) {}, locked: true);
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const Key('slMod-t-umum')));
-      expect(got, isNull);
+      expect(find.byKey(const Key('slAddMod')), findsNothing);
+      expect(find.byKey(const Key('slModChip-t-dev')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const Key('slModChip-t-dev')),
+          matching: find.byType(Icon)), findsNothing);
     });
   });
 }

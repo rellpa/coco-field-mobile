@@ -402,7 +402,7 @@ class SlPageState extends State<SlPage> {
           ),
         ]),
         FieldBlock(children: [
-          FieldLabel('Modul sesi', required: true),
+          FieldLabel('Modul sesi (${d.modules.length})', required: true),
           KModulePicker(
             key: const Key('slModules'),
             picked: d.modules,
@@ -763,6 +763,11 @@ SlTopic? _topicById(List<SlTopic> topics, String id) {
 /// Kenapa bukan dropdown biasa: web mengizinkan satu sesi mengajarkan beberapa modul, dan modul yang
 /// dipilih menentukan ceklis kelulusan Petani (K2/K7). Tombol simpan tetap satu, tapi petugas harus
 /// bisa melihat seluruh modul yang diajarkan sekaligus — bukan satu per satu.
+///
+/// Bentuknya disamakan dengan input Fasilitator (permintaan owner 2026-11-19): modul terpilih jadi
+/// **chip** (semua kelihatan sekaligus, bisa dihapus per chip) dan menambah modul lewat sheet berisi
+/// daftar + pencarian. Semantik tidak berubah: banyak modul per sesi, modul stream lain tetap ditandai,
+/// dan ceklis kelulusan Petani tetap mengikuti daftar modul sesi.
 class KModulePicker extends StatelessWidget {
   const KModulePicker({super.key, required this.picked, required this.streamId, required this.topics,
       required this.onChanged, this.locked = false});
@@ -780,6 +785,12 @@ class KModulePicker extends StatelessWidget {
     return null;
   }
 
+  Future<void> _open(BuildContext context) async {
+    final next = await showKSheet<List<String>>(context,
+        (_) => _ModPickSheet(topics: topics, picked: picked, streamId: streamId));
+    if (next != null) onChanged(next);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (topics.isEmpty) {
@@ -787,35 +798,75 @@ class KModulePicker extends StatelessWidget {
           style: const TextStyle(fontSize: 13, color: KC.muted));
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (final t in topics)
-        InkWell(
-          key: Key('slMod-${t.id}'),
-          onTap: locked ? null : () {
-            final next = [...picked];
-            next.contains(t.id) ? next.remove(t.id) : next.add(t.id);
-            onChanged(next);
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            child: Row(children: [
-              Icon(picked.contains(t.id) ? Icons.check_box : Icons.check_box_outline_blank,
-                  size: 20, color: picked.contains(t.id) ? KC.green : KC.faint),
-              const SizedBox(width: 10),
-              Expanded(child: Text(t.label, style: const TextStyle(fontSize: 14.5))),
-              // Modul stream lain ditandai di sini juga, bukan hanya lewat peringatan di atas form.
-              if (t.streamId != null && streamId.isNotEmpty && t.streamId != streamId)
-                const Text('stream lain', style: TextStyle(fontSize: 11, color: KC.warn)),
-            ]),
-          ),
-        ),
-      if (picked.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text('${picked.length} modul: '
-              '${[for (final id in picked) _find(id)?.label ?? id].join(', ')}',
-              key: const Key('slModSummary'),
-              style: const TextStyle(fontSize: 12.5, color: KC.text2)),
-        ),
+      if (picked.isEmpty)
+        const Text('Belum ada modul dipilih.', key: Key('slModEmpty'),
+            style: TextStyle(fontSize: 12.5, color: KC.muted))
+      else
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final id in picked)
+            Chip(
+              key: Key('slModChip-$id'),
+              label: Text(_find(id)?.label ?? id),
+              onDeleted: locked ? null : () => onChanged([...picked]..remove(id)),
+            ),
+        ]),
+      if (!locked) Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
+            key: const Key('slAddMod'), onPressed: () => _open(context),
+            icon: const Icon(Icons.playlist_add, size: 18), label: const Text('Tambah modul'))),
+      ),
     ]);
+  }
+}
+
+/// Sheet tambah modul sesi — banyak pilih sekaligus + pencarian (pola sama dengan sheet fasilitator).
+class _ModPickSheet extends StatefulWidget {
+  const _ModPickSheet({required this.topics, required this.picked, required this.streamId});
+  final List<SlTopic> topics;
+  final List<String> picked;
+  final String streamId;
+  @override
+  State<_ModPickSheet> createState() => _ModPickSheetState();
+}
+
+class _ModPickSheetState extends State<_ModPickSheet> {
+  late final List<String> _sel = [...widget.picked];
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final rows = [for (final t in widget.topics) if (q.isEmpty || t.label.toLowerCase().contains(q)) t];
+    return SheetFrame(title: 'Modul sesi (${_sel.length} dipilih)', child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: TextField(
+        key: const Key('slModQuery'),
+        decoration: const InputDecoration(hintText: 'Cari modul sesi',
+            prefixIcon: Icon(Icons.search, color: KC.faint)),
+        onChanged: (v) => setState(() => _q = v),
+      )),
+      Flexible(child: rows.isEmpty
+          ? const EmptyState(icon: Icons.search_off, title: 'Tidak ada modul cocok',
+              body: 'Modul diatur di web (Master topik SL).')
+          : ListView.builder(itemCount: rows.length, shrinkWrap: true, itemBuilder: (_, i) {
+              final t = rows[i];
+              final on = _sel.contains(t.id);
+              return ListTile(
+                key: Key('slMod-${t.id}'),
+                dense: true,
+                leading: Icon(on ? Icons.check_box : Icons.check_box_outline_blank,
+                    size: 20, color: on ? KC.green : KC.faint),
+                title: Text(t.label),
+                // Modul stream lain ditandai di sini juga, bukan hanya lewat peringatan di atas form.
+                trailing: (t.streamId != null && widget.streamId.isNotEmpty && t.streamId != widget.streamId)
+                    ? const Text('stream lain', style: TextStyle(fontSize: 11, color: KC.warn))
+                    : null,
+                onTap: () => setState(() => on ? _sel.remove(t.id) : _sel.add(t.id)),
+              );
+            })),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), child: SizedBox(width: double.infinity,
+        child: FilledButton(key: const Key('slModDone'), onPressed: () => Navigator.pop(context, _sel),
+            child: const Text('Simpan pilihan modul')))),
+    ]));
   }
 }
