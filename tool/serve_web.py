@@ -28,6 +28,18 @@ class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
 
     def _proxy(self):
+        # Uji "tanpa sinyal": kalau env COCO_OFFLINE_FILE diisi dan berkasnya ada,
+        # semua permintaan API ditolak 503 (server uji TIDAK dihubungi). Hanya untuk
+        # uji lokal — default (env kosong) tidak mengubah apa pun.
+        off = os.environ.get('COCO_OFFLINE_FILE', '')
+        if off and os.path.exists(off):
+            data = b'{"errors":[{"message":"Uji offline lokal: server tidak dihubungi"}]}'
+            self.send_response(503)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         body = self.rfile.read(int(self.headers.get('Content-Length') or 0)) or None
         path = self.path
         if path.startswith('/demo-api/'):
@@ -63,9 +75,10 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         if not (self.path.startswith('/api/') or self.path.startswith('/demo-api/')):
-            # sw.js & index.html selalu dicek ulang supaya versi baru terdeteksi.
-            if self.path.split('?')[0] in ('/', '/index.html', '/sw.js', '/flutter_bootstrap.js'):
-                self.send_header('Cache-Control', 'no-cache')
+            # Semua berkas app selalu dicek ulang: nama aset tidak ber-hash (main.dart.js,
+            # MaterialIcons-Regular.otf), jadi tanpa ini browser bisa menyajikan berkas lama
+            # dan perubahan (mis. ikon baru) tidak kelihatan walau build sudah diperbarui.
+            self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 
 print(f'PWA: http://localhost:{PORT}/  ·  /api → {PROD or UP}  ·  /demo-api → {UP}/api  ·  root {ROOT}')

@@ -45,7 +45,16 @@ async function tile(req, url) {
 }
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // `cache: 'reload'` wajib: dengan addAll() biasa, respons bisa diambil dari HTTP-cache lama
+  // (nama file aset/font tidak ber-hash, mis. MaterialIcons-Regular.otf) sehingga cache versi baru
+  // justru menyimpan berkas lama → ikon yang baru dipakai hilang sampai user membersihkan cache.
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    for (const u of FILES) {
+      try { await c.put(u, await fetch(u, { cache: 'reload' })); } catch (_) { /* file hilang → jangan gagalkan install */ }
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
