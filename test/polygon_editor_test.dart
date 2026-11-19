@@ -81,7 +81,8 @@ void main() {
     await tester.tap(find.byKey(const Key('editorLocateMe')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('editorMe')), findsOneWidget);
-    expect(statusText(tester), startsWith('0 titik'));
+    // Polygon opsional (owner 2026-11-19): titik "saya" tidak menambah titik polygon.
+    expect(statusText(tester), 'Polygon opsional · belum ada titik');
   });
 
   testWidgets('menimpa kebun lain: disebut kode kebunnya + perlu review, tetap valid', (tester) async {
@@ -101,7 +102,7 @@ void main() {
 
   testWidgets('ketuk peta menambah titik, undo menghapus titik terakhir', (tester) async {
     await pumpEditor(tester);
-    expect(statusText(tester), '0 titik · minimal 3 titik');
+    expect(statusText(tester), 'Polygon opsional · belum ada titik');
     final map = find.byType(FlutterMap);
     final c = tester.getCenter(map);
     await tester.tapAt(c);
@@ -148,7 +149,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Hapus'));
     await tester.pumpAndSettle();
-    expect(statusText(tester), '0 titik · minimal 3 titik');
+    expect(statusText(tester), 'Polygon opsional · belum ada titik');
   });
 
   testWidgets('langkah Batas: titik GPS langsung masuk draft lalu disimpan sebagai geometri', (tester) async {

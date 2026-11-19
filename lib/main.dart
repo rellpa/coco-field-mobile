@@ -191,8 +191,13 @@ class AcquisitionDraft {
 
   bool get readyToSubmit {
     if (petani.trim().isEmpty || kampungId.isEmpty || jenisId.isEmpty ||
-        !tanam().filled || (tanam().year ?? tanam().date!.year) < 1900 ||
-        polygon.length < 4) {
+        !tanam().filled || (tanam().year ?? tanam().date!.year) < 1900) {
+      return false;
+    }
+    // Polygon OPSIONAL di HP (owner 2026-11-19): kosong = tetap sah diajukan.
+    // Kalau ada titiknya, geometri tetap harus sah (server masih mewajibkan).
+    if (polygon.isEmpty) return true;
+    if (polygon.length < 4) {
       return false;
     }
     if (polygon.any((p) => p.length != 2 || p.any((v) => !v.isFinite) ||
@@ -620,12 +625,16 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   /// kbValidateAcq). Polygon dibaca dari teks form, belum tentu tersimpan.
   List<String> get _missingItems {
     final tanam = parseTanam(_tahun.text);
-    var polyOk = false;
-    try {
-      final ring = parsePolygonVertices(_polygonInput.text);
-      polyOk = ringAreaHa(ring) > 0;
-    } on FormatException {
-      polyOk = false;
+    // Polygon opsional di HP (owner 2026-11-19): kosong BUKAN kekurangan.
+    // Kalau petugas sudah mengisi tapi belum sah, tetap ditandai supaya bisa diperbaiki.
+    var polyOk = true;
+    if (_polygonInput.text.trim().isNotEmpty) {
+      try {
+        final ring = parsePolygonVertices(_polygonInput.text);
+        polyOk = ringAreaHa(ring) > 0;
+      } on FormatException {
+        polyOk = false;
+      }
     }
     return [
       if (_petaniMode == 'sidx' && _petani.text.trim().isEmpty) 'Petani',
@@ -634,7 +643,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       if (_kampungId.isEmpty) 'Kampung kebun (pilih dari daftar)',
       if (!tanam.filled) 'Tahun tanam${tanam.error == null ? '' : ' (format salah)'}',
       if (_jenisId.isEmpty) 'Jenis lahan (pilih dari daftar)',
-      if (!polyOk) 'Polygon kebun (min. 3 titik)',
+      if (!polyOk) 'Polygon kebun (isi belum sah)',
     ];
   }
 
@@ -1097,7 +1106,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   // ---------------- form 5 langkah (mockup s1, opsi B) ----------------
 
   static const _stepLabels = ['Petani', 'Kebun', 'Batas', 'Foto', 'Ajukan'];
-  static const _stepTitles = ['Petani & lokasi', 'Data kebun', 'Batas kebun', 'Foto & dokumen', 'Periksa & ajukan'];
+  static const _stepTitles = ['Petani & lokasi', 'Data kebun', 'Batas kebun (opsional)', 'Foto & dokumen', 'Periksa & ajukan'];
 
   /// Kekurangan per langkah (0 petani, 1 kebun, 2 batas). Teks sama dengan
   /// [_missingItems].
@@ -1624,7 +1633,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
         KvRow('Jenis lahan', _jenis.text.isEmpty ? '–' : _jenis.text),
       ]),
       _summaryCard(2, [
-        KvRow('Polygon', ha == null || ha <= 0 ? '–' : '${ha.toStringAsFixed(2)} ha · $pts titik',
+        KvRow('Polygon', ha == null || ha <= 0 ? '– (opsional)' : '${ha.toStringAsFixed(2)} ha · $pts titik',
             trailing: _activeNeedsReview ? const Pill('perlu review', tone: PillTone.warn) : null),
       ]),
       _summaryCard(3, [
@@ -1634,7 +1643,7 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
         child: Text('${widget.submit == null ? 'Login dulu untuk bisa mengajukan. ' : ''}'
             'Setelah diajukan, isi tidak bisa diubah dari HP. Koreksi dilakukan reviewer. '
-            'Polygon di sini hanya cek awal; overlap dan validasi akhir dilakukan server.',
+            'Polygon opsional di HP; overlap dan validasi akhir tetap dilakukan server.',
             style: const TextStyle(fontSize: 12.5, color: KC.muted)),
       ),
     ]);

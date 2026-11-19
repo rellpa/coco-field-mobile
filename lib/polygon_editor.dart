@@ -263,6 +263,10 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
 
   /// Live status for the current points (same rules as saving the draft).
   ({String text, bool ok, double? ha, bool review, String overlap, double overlapM2}) get _status {
+    if (_points.isEmpty) {
+      // Polygon opsional di HP (owner 2026-11-19): belum digambar bukan kesalahan.
+      return (text: 'Polygon opsional · belum ada titik', ok: true, ha: null, review: false, overlap: '', overlapM2: 0.0);
+    }
     if (_points.length < 3) {
       return (text: '${_points.length} titik · minimal 3 titik', ok: false, ha: null, review: false, overlap: '', overlapM2: 0.0);
     }

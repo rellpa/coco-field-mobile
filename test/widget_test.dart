@@ -274,8 +274,8 @@ void main() {
     expect(find.text('PFF fixture'), findsNothing);
   });
 
-  test('form belum siap diajukan bila belum ada polygon dan data wajib', () {
-    expect(AcquisitionDraft.fromJson({'petani': 'Contoh', 'kampung': 'K1', 'tahun': '2023', 'jenis': 'KBK', 'kampungId': 'k1', 'jenisId': 'j1'}).readyToSubmit, isFalse);
+  test('form siap diajukan walau polygon belum digambar (polygon opsional di HP)', () {
+    expect(AcquisitionDraft.fromJson({'petani': 'Contoh', 'kampung': 'K1', 'tahun': '2023', 'jenis': 'KBK', 'kampungId': 'k1', 'jenisId': 'j1'}).readyToSubmit, isTrue);
   });
 
   test('form tidak siap jika polygon belum memenuhi syarat geometri', () {
@@ -295,7 +295,7 @@ void main() {
     final draft = AcquisitionDraft.fromJson({'petani': 'Contoh', 'kampung': 'K1', 'tahun': 'abc', 'jenis': 'KBK', 'kampungId': 'k1', 'jenisId': 'j1', 'polygon': <List<double>>[[117, 2], [117.1, 2], [117, 2.1], [117, 2]]});
     expect(draft.readyToSubmit, isFalse);
   });
-  test('titik koordinat saja belum memenuhi polygon wajib akuisisi', () {
+  test('titik koordinat saja: polygon yang sudah diisi tapi belum sah tetap tidak siap', () {
     final draft = AcquisitionDraft.fromJson({'petani': 'Contoh', 'kampung': 'K1', 'tahun': '2023', 'jenis': 'KBK', 'kampungId': 'k1', 'jenisId': 'j1', 'polygon': <List<double>>[[117, 2]]});
     expect(draft.readyToSubmit, isFalse);
   });

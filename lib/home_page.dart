@@ -208,7 +208,6 @@ List<HomeItem> buildHomeItems(
     final prog = [
       d.petani.trim().isNotEmpty,
       d.kampungId.isNotEmpty && d.jenisId.isNotEmpty && d.tahun.trim().isNotEmpty,
-      d.polygon.length >= 4,
       d.evidence.isNotEmpty,
     ].where((x) => x).length;
     final e = d.clientSubmissionId.isEmpty ? null : submit?.status(d.clientSubmissionId);
@@ -224,7 +223,7 @@ List<HomeItem> buildHomeItems(
         ].join(' · '),
         st: _stOf(submit, d.clientSubmissionId),
         prog: prog,
-        of: 4,
+        of: 3,
         draftIndex: i,
         time: DateTime.tryParse(e?.at ?? '') ?? DateTime.tryParse(d.savedAt),
         note: e != null && !e.sent ? e.error : '',

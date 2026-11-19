@@ -103,15 +103,17 @@ void main() {
     final card = find.byKey(const Key('readiness'));
     expect(find.descendant(of: card, matching: find.text('Belum lengkap untuk diajukan')), findsOneWidget);
     for (final t in ['Petani', 'Kampung kebun (pilih dari daftar)', 'Tahun tanam (format salah)',
-        'Jenis lahan (pilih dari daftar)', 'Polygon kebun (min. 3 titik)']) {
+        'Jenis lahan (pilih dari daftar)']) {
       expect(find.descendant(of: card, matching: find.text(t)), findsOneWidget, reason: t);
     }
+    // Polygon opsional di HP (owner 2026-11-19): kosong bukan kekurangan.
+    expect(find.descendant(of: card, matching: find.text('Polygon kebun (isi belum sah)')), findsNothing);
     // stepper: langkah yang dilewati & belum lengkap jadi tanda seru
     expect(find.descendant(of: find.byKey(const Key('step-0')), matching: find.text('!')), findsOneWidget);
     // "Isi" di kartu membawa ke langkah yang kurang
-    await tester.tap(find.descendant(of: card, matching: find.text('Polygon kebun (min. 3 titik)')));
+    await tester.tap(find.descendant(of: card, matching: find.text('Tahun tanam (format salah)')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('toggleCoords')), findsOneWidget);
+    expect(find.byKey(const Key('tahun')), findsOneWidget);
     await pickPetani(tester, 'contoh a', 'fx-pt-1');
     await pickKampung(tester, 'satu', 'fx-kp-1');
     await pickJenis(tester, 'Lahan KBK');
@@ -124,6 +126,23 @@ void main() {
     }
     // belum login: Ajukan tetap mati
     expect(tester.widget<FilledButton>(find.byKey(const Key('submitDraft'))).onPressed, isNull);
+  });
+
+  testWidgets('polygon opsional: tanpa gambar batas pun kartu kelengkapan bilang LENGKAP', (tester) async {
+    // Owner 2026-11-19: polygon tidak wajib di HP. Server tetap mewajibkan
+    // (pengajuan akan tertahan di review) — yang diuji di sini hanya sisi HP.
+    await pumpForm(tester);
+    await pickPetani(tester, 'contoh a', 'fx-pt-1');
+    await pickKampung(tester, 'satu', 'fx-kp-1');
+    await pickJenis(tester, 'Lahan KBK');
+    await setTahun(tester, '2020');
+    await goStep(tester, 4);
+    final card = find.byKey(const Key('readiness'));
+    expect(find.descendant(of: card, matching: find.text('Lengkap · siap diajukan')), findsOneWidget);
+    // Ringkasan langkah Batas menyebut opsional, bukan memaksa.
+    expect(find.text('– (opsional)'), findsOneWidget);
+    // stepper langkah Batas (2) tetap centang walau tidak digambar.
+    expect(find.descendant(of: find.byKey(const Key('step-2')), matching: find.byIcon(Icons.check)), findsOneWidget);
   });
 
   testWidgets('draft siap diajukan hanya bila kampung & jenis dari master', (tester) async {
