@@ -6,8 +6,8 @@ import 'package:url_launcher/url_launcher.dart' show LaunchMode, launchUrl;
 import 'server.dart';
 
 /// Versi app ini. HARUS sama dengan `version:` di pubspec.yaml (dijaga test/app_update_test.dart).
-const appVersion = '1.2.20';
-const appBuild = 23;
+const appVersion = '1.2.21';
+const appBuild = 24;
 
 /// Penanda build: diisi saat build (`--dart-define=COCO_BUILD=...`), default `dev`.
 ///

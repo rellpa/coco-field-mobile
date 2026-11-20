@@ -190,21 +190,36 @@ List<String> bundleRiskySections() {
   return [for (final s in all) if (!bundleSafeSections.contains(s)) s];
 }
 
+/// Bagian GAP di hub bundel.
+///
+/// Kenapa terpisah dari `monevAvail`: untuk stream DEVELOPMENT bagian GAP **tidak ada** di Monev
+/// (`monevAvail['DEVELOPMENT']` = lp/lt/vt/util/dmp) karena penilaian GAP Awal adalah modul berdiri
+/// sendiri. Akibatnya hub bundel kebun baru (tanam tahun ini → DEVELOPMENT) kehilangan bagian GAP,
+/// padahal hub sudah menyambungkan kunci `gap` ke form GAP. GAP sendiri tersedia untuk semua stream
+/// (paket DEV/FULL/PRES_CONT), tetapi paketnya bergantung stream → ikut ditahan saat stream belum
+/// pasti, sama seperti bagian lain yang hanya ada di sebagian stream (doc 142).
+const bundleGapSection = 'gap';
+
 /// Bagian yang boleh diisi untuk bundel ini.
 ///
-/// `certain == true` → semua bagian stream hasil turunan tahun tanam.
+/// `certain == true` → semua bagian stream hasil turunan tahun tanam + GAP.
 /// `certain == false` → hanya bagian yang ada di semua stream; sisanya ditahan sampai tanggal lengkap.
 List<String> bundleAllowedSections(KebunBundle b, {DateTime? today}) {
   final avail = monevAvail[bundleStreamCode(b.tahunTanam, today: today)] ?? const <String>[];
-  if (b.streamIsCertain(today: today)) return avail;
-  return [for (final s in avail) if (bundleSafeSections.contains(s)) s];
+  if (!b.streamIsCertain(today: today)) {
+    return [for (final s in avail) if (bundleSafeSections.contains(s)) s];
+  }
+  return avail.contains(bundleGapSection)
+      ? List<String>.from(avail)
+      : <String>[bundleGapSection, ...avail];
 }
 
-/// Bagian yang ditahan karena stream belum pasti, urut sesuai AVAIL stream-nya.
+/// Bagian yang ditahan karena stream belum pasti, urut sesuai AVAIL stream-nya (GAP paling depan).
 List<String> bundleLockedSections(KebunBundle b, {DateTime? today}) {
   if (b.streamIsCertain(today: today)) return const <String>[];
   final avail = monevAvail[bundleStreamCode(b.tahunTanam, today: today)] ?? const <String>[];
-  return [for (final s in avail) if (!bundleSafeSections.contains(s)) s];
+  final risky = [for (final s in avail) if (!bundleSafeSections.contains(s)) s];
+  return risky.contains(bundleGapSection) ? risky : <String>[bundleGapSection, ...risky];
 }
 
 /// Kode stream untuk daftar kebun & AVAIL Monev (`DEVELOPMENT`, `PRESERVATION`, ...).

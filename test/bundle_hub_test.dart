@@ -84,10 +84,11 @@ void main() {
           ['gap', 'req', 'dmp', 'yield', 'util', 'lp', 'lt', 'vt']);
     });
 
-    test('DEVELOPMENT: tidak menampilkan GAP (memang tidak tersedia)', () {
+    test('DEVELOPMENT: GAP ikut muncul paling depan (modul sendiri, bukan bagian Monev)', () {
       final items = bundleHubItems(_bundle(tahun: '2026-11-10'), today: DateTime.utc(2026, 11, 17));
-      expect([for (final i in items) i.key], ['lp', 'lt', 'vt', 'util', 'dmp']);
-      expect(items.any((i) => i.key == 'gap'), isFalse);
+      expect([for (final i in items) i.key], ['gap', 'lp', 'lt', 'vt', 'util', 'dmp']);
+      // GAP tersedia di semua stream (paket DEV/FULL/PRES_CONT) dan stream sudah pasti -> tidak ditahan
+      expect(items.firstWhere((i) => i.key == 'gap').locked, isFalse);
     });
 
     test('tahun saja: bagian berisiko ditahan, bukan disembunyikan', () {
@@ -174,15 +175,15 @@ void main() {
   });
 
   testWidgets('setelah mengisi bagian, status terisi langsung berubah (tidak basi)', (tester) async {
-    // Tanpa muat ulang, hub akan menampilkan "0 dari 5" walau petugas baru saja mengisi LP.
+    // Tanpa muat ulang, hub akan menampilkan "0 dari 6" walau petugas baru saja mengisi LP.
     final filled = _bundle(tahun: '2026-11-10',
         sections: const {'lp': {'date': '2026-11-17', 'pct': 40}});
     await _pump(tester, _bundle(tahun: '2026-11-10'),
         onFill: (_) async {}, reload: () async => filled);
-    expect(find.textContaining('0 dari 5'), findsOneWidget);
+    expect(find.textContaining('0 dari 6'), findsOneWidget);
     await tester.tap(find.byKey(const Key('hub-lp')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('1 dari 5'), findsOneWidget,
+    expect(find.textContaining('1 dari 6'), findsOneWidget,
         reason: 'status harus mengikuti isi bundle terbaru');
   });
 

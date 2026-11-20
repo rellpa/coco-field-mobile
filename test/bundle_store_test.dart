@@ -210,8 +210,8 @@ void main() {
       expect(b.streamIsCertain(today: today), isTrue);
       final ok = bundleAllowedSections(b, today: today);
       expect(bundleLockedSections(b, today: today), isEmpty);
-      expect(ok, monevAvail['DEVELOPMENT']);
-      expect(ok, isNot(contains('gap'))); // memang tidak ada di DEVELOPMENT, bukan ditahan
+      // DEVELOPMENT: bagian Monev-nya tanpa GAP + GAP di depan (modul berdiri sendiri, semua stream)
+      expect(ok, ['gap', ...monevAvail['DEVELOPMENT']!]);
     });
 
     test('tahun kosong/keliru: hanya bagian aman', () {
