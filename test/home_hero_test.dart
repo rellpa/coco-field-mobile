@@ -85,18 +85,24 @@ void main() {
     expect(terlewat, lessThan(hariIni));
   });
 
-  testWidgets('kartu TASK: tombol cepat hanya di tugas pertama yang bisa dikerjakan', (tester) async {
+  testWidgets('kartu TASK: ikon aksi muncul di setiap tugas yang bisa dikerjakan', (tester) async {
     final store = MemStore();
     await DopStore(store, me.id).writeTasks([
       task('t1', 'DOP-001', '2026-11-16'),
       task('t2', 'DOP-002', '2026-11-16'),
+      task('t3', 'DOP-003', '2026-11-17'),
     ], 'at');
     await pumpHome(tester, store, user: me);
     expect(find.byKey(const Key('homeWork_DOP-001')), findsOneWidget);
+    expect(find.byKey(const Key('homeWork_DOP-002')), findsOneWidget,
+        reason: 'bukan cuma tugas pertama — semua yang bisa dikerjakan');
+    expect(find.byKey(const Key('homeWork_DOP-003')), findsNothing,
+        reason: 'jadwal besok: aturan dopActionPair belum mengizinkan');
     expect(find.byKey(const Key('homeDone_DOP-001')), findsOneWidget);
-    expect(find.byKey(const Key('homeWork_DOP-002')), findsNothing);
-    // Baris tetap bisa diketuk ke detail (tombol tidak menutupi area baris).
-    await tester.tap(find.byKey(const Key('homeTask_DOP-002')));
+    expect(find.byTooltip('Kerjakan'), findsNWidgets(2));
+    expect(find.byTooltip('Tandai selesai'), findsNWidgets(2));
+    // Baris tetap bisa diketuk ke detail walau ikon aksi ada di kanan (satu baris).
+    await tester.tap(find.byKey(const Key('homeTask_DOP-003')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('homeTaskMeta')), findsOneWidget);
   });
@@ -114,16 +120,22 @@ void main() {
     expect(find.text('Filter & semua tugas'), findsOneWidget);
   });
 
-  testWidgets('beranda: FAB "Buat baru" jadi pintu modul; TASK tidak muncul di mode contoh', (tester) async {
+  testWidgets('beranda: FAB ber-ikon jadi pintu modul; TASK tidak muncul di mode contoh', (tester) async {
     await pumpHome(tester, MemStore());
     expect(find.text('Hari ini'), findsNothing);
     expect(find.text('Akuisisi kebun'), findsNothing, reason: 'kartu MODUL dipindah ke dalam sheet FAB');
     expect(find.byKey(const Key('fabBuatBaru')), findsOneWidget);
+    expect(find.byTooltip('Buat data baru'), findsOneWidget, reason: 'FAB tanpa teks, cuma ikon');
     await tester.tap(find.byKey(const Key('fabBuatBaru')));
     await tester.pumpAndSettle();
+    expect(find.text('Buat data baru'), findsOneWidget);
     expect(find.text('Akuisisi kebun'), findsOneWidget);
     expect(find.byKey(const Key('menuGap')), findsOneWidget);
     expect(find.byKey(const Key('menuMonev')), findsOneWidget);
-    expect(find.text('Buat baru'), findsNWidgets(2), reason: 'label FAB + judul sheet');
+    // List ke bawah: baris modul tersusun vertikal (bukan grid 2 kolom).
+    final akuisisi = tester.getTopLeft(find.byKey(const Key('menuAkuisisi')));
+    final gap = tester.getTopLeft(find.byKey(const Key('menuGap')));
+    expect(gap.dy, greaterThan(akuisisi.dy), reason: 'modul kedua ada di bawah modul pertama');
+    expect((gap.dx - akuisisi.dx).abs(), lessThan(2), reason: 'rata kiri, bukan di sebelahnya');
   });
 }

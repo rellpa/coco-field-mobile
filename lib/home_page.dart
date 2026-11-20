@@ -680,11 +680,11 @@ class _HomePageState extends State<HomePage> {
         _tab == 0 ? _home() : _mapTab ? _mapPage() : _akun(),
       ),
       floatingActionButton: _tab == 0 && !_mapTab
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton(
               key: const Key('fabBuatBaru'),
               onPressed: _openModulSheet,
-              icon: const Icon(Icons.add),
-              label: const Text('Buat baru'),
+              tooltip: 'Buat data baru',
+              child: const Icon(Icons.edit_note),
             )
           : null,
       bottomNavigationBar: DecoratedBox(
@@ -811,14 +811,10 @@ class _HomePageState extends State<HomePage> {
         queued: _dopQueue.any((a) => a.taskId == t.id), hasWork: true, hasSl: _canSl, hasAcq: _canAcq);
   }
 
-  /// Tugas pertama (urut tampil) yang aksinya masih bisa dipakai. Di beranda hanya tugas ini yang
-  /// dapat tombol cepat — sama seperti mockup A3; sisanya lewat sheet saat barisnya diketuk.
-  DopTask? _firstWorkable(List<DopTask> shown) {
-    for (final t in shown) {
-      final p = _taskPair(t);
-      if (p != null && (p.wOff.isEmpty || p.mOff.isEmpty)) return t;
-    }
-    return null;
+  /// Baris ini punya aksi cepat yang bisa dipakai? (minimal satu ikon aktif, aturan [dopActionPair])
+  bool _taskActionable(DopTask t) {
+    final p = _taskPair(t);
+    return p != null && (p.wOff.isEmpty || p.mOff.isEmpty);
   }
 
   Widget _taskGroupHeader(String label, int n, {bool warn = false}) => Padding(
@@ -834,34 +830,41 @@ class _HomePageState extends State<HomePage> {
     ]),
   );
 
-  /// Tombol cepat di baris tugas teratas beranda: Kerjakan + Tandai selesai.
+  /// Aksi cepat ber-ikon (satu baris dengan teks tugas) — Kerjakan + Tandai selesai.
+  /// Aturannya tetap [dopActionPair]; teks penjelasan pindah ke tooltip (tekan lama) dan
+  /// sheet detail. Ikon hanya dipasang bila minimal satu aksi aktif.
   Widget _taskActions(DopTask t) {
     final pair = _taskPair(t);
     if (pair == null) return const SizedBox.shrink();
-    final hint = [if (pair.wOff.isNotEmpty) pair.wOff, if (pair.mOff.isNotEmpty) pair.mOff].join(' ');
-    return Padding(
-      padding: const EdgeInsets.only(top: 7),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 8, runSpacing: 6, children: [
-          FilledButton.icon(
-            key: Key('homeWork_${t.code}'),
-            onPressed: pair.wOff.isEmpty ? () => _quickTask(t, 'work') : null,
-            icon: const Icon(Icons.play_arrow_rounded, size: 18),
-            label: Text(pair.w == 'update' ? 'Update laporan' : 'Kerjakan'),
-          ),
-          OutlinedButton.icon(
-            key: Key('homeDone_${t.code}'),
-            onPressed: pair.mOff.isEmpty ? () => _quickTask(t, 'done') : null,
-            icon: const Icon(Icons.task_alt_outlined, size: 18),
-            label: const Text('Tandai selesai'),
-          ),
-        ]),
-        if (hint.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 5),
-              child: Text(hint, key: Key('homeHint_${t.code}'),
-                  style: const TextStyle(fontSize: 11.5, color: KC.muted))),
-      ]),
-    );
+    final workOn = pair.wOff.isEmpty;
+    final doneOn = pair.mOff.isEmpty;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      IconButton(
+        key: Key('homeWork_${t.code}'),
+        tooltip: workOn ? (pair.w == 'update' ? 'Update laporan' : 'Kerjakan') : pair.wOff,
+        onPressed: workOn ? () => _quickTask(t, 'work') : null,
+        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+        iconSize: 21,
+        style: IconButton.styleFrom(
+          foregroundColor: workOn ? KC.green : KC.muted,
+          backgroundColor: workOn ? KC.green.withAlpha(24) : null,
+        ),
+        icon: Icon(pair.w == 'update' ? Icons.edit_note_outlined : Icons.play_arrow_rounded),
+      ),
+      IconButton(
+        key: Key('homeDone_${t.code}'),
+        tooltip: doneOn ? 'Tandai selesai' : pair.mOff,
+        onPressed: doneOn ? () => _quickTask(t, 'done') : null,
+        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+        iconSize: 21,
+        style: IconButton.styleFrom(foregroundColor: doneOn ? KC.green : KC.muted),
+        icon: const Icon(Icons.task_alt_outlined),
+      ),
+    ]);
   }
 
   /// Aksi cepat dari baris tugas beranda — satu jalur dengan sheet detail ([dopTaskCommand]):
@@ -886,7 +889,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// Baris satu tugas di kartu TASK — diketuk untuk buka detail + aksi (doc 186).
-  Widget _taskRow(DopTask t, {bool first = false, bool actions = false}) {
+  Widget _taskRow(DopTask t, {bool first = false}) {
     final (icon, blue) = switch (t.activityType) {
       'MONEV' => (Icons.agriculture_outlined, true),
       'AKUISISI' => (Icons.pentagon_outlined, false),
@@ -900,12 +903,12 @@ class _HomePageState extends State<HomePage> {
         ? kb
         : (t.catatanTugas.trim().isNotEmpty ? t.catatanTugas.trim() : 'Hari ini');
     final label = dopActLabel[t.activityType] ?? (t.activityType.isEmpty ? 'Tugas' : t.activityType);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      InkWell(
+    final acts = _taskActionable(t);
+    return InkWell(
       key: Key('homeTask_${t.code}'),
       onTap: () => _openTaskSheet(t),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(13, first ? 0 : 7, 13, 7),
+        padding: EdgeInsets.fromLTRB(13, first ? 0 : 7, acts ? 6 : 13, 7),
         child: Row(children: [
           Container(
             width: 34,
@@ -936,13 +939,13 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
-          const Icon(Icons.chevron_right, size: 18, color: KC.muted),
+          if (acts)
+            _taskActions(t)
+          else
+            const Icon(Icons.chevron_right, size: 18, color: KC.muted),
         ]),
       ),
-      ),
-      if (actions)
-        Padding(padding: const EdgeInsets.fromLTRB(57, 0, 13, 8), child: _taskActions(t)),
-    ]);
+    );
   }
 
   /// Kartu TASK di beranda: timeline padat (docs 185/187, opsi A3) — daftar penuh dari cache,
@@ -973,7 +976,6 @@ class _HomePageState extends State<HomePage> {
     }
     final shown = flat.length > _homeTaskCap ? flat.sublist(0, _homeTaskCap) : flat;
     final rest = flat.length - shown.length;
-    final firstWorkable = _firstWorkable([for (final e in shown) e.task]);
     return _section(
       'TASK',
       Icons.wb_sunny_outlined,
@@ -1028,8 +1030,7 @@ class _HomePageState extends State<HomePage> {
             if (shown[i].head)
               _taskGroupHeader(shown[i].group, [for (final e in shown) if (e.group == shown[i].group) e].length,
                   warn: shown[i].group == 'Terlewat'),
-            _taskRow(shown[i].task, first: shown[i].head,
-                actions: firstWorkable != null && identical(shown[i].task, firstWorkable)),
+            _taskRow(shown[i].task, first: shown[i].head),
           ],
         InkWell(
           onTap: _openDop,
@@ -1079,64 +1080,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _tile(Key key, IconData icon, String title, String sub, bool on, VoidCallback tap,
-          {bool blue = false}) =>
-      Expanded(
-        child: Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            key: key,
-            borderRadius: BorderRadius.circular(14),
-            onTap: on ? tap : null,
-            child: Opacity(
-              opacity: on ? 1 : .5,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(11, 11, 9, 11),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: KC.border2),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: blue ? KC.blueSoft : KC.greenSoft,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(icon, size: 18, color: blue ? KC.blue : KC.green),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        height: 1.2,
-                        fontWeight: FontWeight.w700,
-                        color: KC.text,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      sub,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, height: 1.2, color: KC.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-  /// 4 menu kerja dalam grid 2×2 di dalam section MODUL.
   /// Buka kebun bundel: langsung ke Monev (di situ semua bagian dikumpulkan per kunjungan).
   Future<void> _openBundle(KebunBundle b) async {
     final u = widget.user;
@@ -1213,61 +1156,76 @@ class _HomePageState extends State<HomePage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Buat baru',
+            const Text('Buat data baru',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: KC.text)),
             const SizedBox(height: 3),
-            const Text('Form tetap sama; modul dipindah ke tombol ini supaya beranda lebih ringkas.',
+            const Text('Pilih modul — formnya tetap sama seperti sebelumnya.',
                 style: TextStyle(fontSize: 12, color: KC.muted)),
-            const SizedBox(height: 12),
-            Row(children: [
-              _tile(
-                const Key('menuAkuisisi'),
-                Icons.pentagon_outlined,
-                'Akuisisi kebun',
-                'Petani, data, batas',
-                _canAcq,
-                () => _modulPick(ctx, () => _openAcq(fresh: true)),
+            const SizedBox(height: 6),
+            _modulRow(
+              const Key('menuAkuisisi'),
+              Icons.pentagon_outlined,
+              'Akuisisi kebun',
+              'Petani, data, batas kebun',
+              _canAcq,
+              () => _modulPick(ctx, () => _openAcq(fresh: true)),
+            ),
+            _modulRow(
+              const Key('menuGap'),
+              Icons.assignment_outlined,
+              'Assessment GAP',
+              widget.data != null && widget.data!.gapPackage == null ? 'Paket GAP belum aktif' : 'Pilih kebun lalu nilai',
+              _canGap,
+              () => _modulPick(ctx, () => _openGap()),
+              blue: true,
+            ),
+            _modulRow(
+              const Key('menuMonev'),
+              Icons.agriculture_outlined,
+              'Monev',
+              'GAP, bantuan, panen',
+              widget.user != null,
+              () => _modulPick(ctx, () => _openMonev()),
+              blue: true,
+            ),
+            if (_canSl)
+              _modulRow(
+                const Key('menuSl'),
+                Icons.school_outlined,
+                'Sekolah Lapang',
+                'Peserta & nilai',
+                true,
+                () => _modulPick(ctx, () => _openSl()),
               ),
-              const SizedBox(width: 10),
-              _tile(
-                const Key('menuGap'),
-                Icons.assignment_outlined,
-                'Assessment GAP',
-                widget.data != null && widget.data!.gapPackage == null ? 'Paket GAP belum aktif' : 'Pilih kebun lalu nilai',
-                _canGap,
-                () => _modulPick(ctx, () => _openGap()),
-                blue: true,
-              ),
-            ]),
-            const SizedBox(height: 10),
-            Row(children: [
-              _tile(
-                const Key('menuMonev'),
-                Icons.agriculture_outlined,
-                'Monev',
-                'GAP, bantuan, panen',
-                widget.user != null,
-                () => _modulPick(ctx, () => _openMonev()),
-                blue: true,
-              ),
-              const SizedBox(width: 10),
-              if (_canSl)
-                _tile(
-                  const Key('menuSl'),
-                  Icons.school_outlined,
-                  'Sekolah Lapang',
-                  'Peserta & nilai',
-                  true,
-                  () => _modulPick(ctx, () => _openSl()),
-                )
-              else
-                const Spacer(),
-            ]),
           ],
         ),
       ),
     ),
   );
+
+  /// Satu baris modul di sheet "Buat data baru" (list ke bawah, seperti prototipe).
+  Widget _modulRow(Key key, IconData icon, String title, String sub, bool on, VoidCallback onTap,
+      {bool blue = false}) {
+    final c = on ? (blue ? KC.blue : KC.green) : KC.muted;
+    return ListTile(
+      key: key,
+      enabled: on,
+      onTap: on ? onTap : null,
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(color: c.withAlpha(26), borderRadius: BorderRadius.circular(12)),
+        child: Icon(icon, color: c, size: 21),
+      ),
+      title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: KC.text)),
+      subtitle: Text(sub, style: const TextStyle(fontSize: 11.5, color: KC.muted)),
+      trailing: on
+          ? const Icon(Icons.chevron_right, size: 18, color: KC.muted)
+          : const Text('belum bisa', style: TextStyle(fontSize: 11, color: KC.muted)),
+    );
+  }
 
   /// Tutup sheet dulu, baru jalankan aksinya (hindari dua route bertumpuk).
   void _modulPick(BuildContext sheetCtx, VoidCallback go) {
