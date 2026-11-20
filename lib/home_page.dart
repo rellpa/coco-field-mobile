@@ -22,6 +22,7 @@ import 'monev.dart' show monevKebunFrom;
 import 'monev_page.dart';
 import 'offline_map.dart';
 import 'main.dart' show AcquisitionDraft, AcquisitionDraftPage, DraftStore;
+import 'search_page.dart';
 import 'server.dart';
 import 'session.dart';
 import 'sl.dart' show slCanInput;
@@ -661,6 +662,12 @@ class _HomePageState extends State<HomePage> {
               ),
         actions: [
           IconButton(
+            key: const Key('homeSearchIcon'),
+            tooltip: 'Cari',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search),
+          ),
+          IconButton(
             key: const Key('dataStatus'),
             tooltip: 'Data & unduh',
             onPressed: _openData,
@@ -874,6 +881,26 @@ class _HomePageState extends State<HomePage> {
     ]);
   }
 
+  /// Layar "Cari" (doc 187 fase F3): menyaring seluruh data yang ada di HP. Dijalankan dari ikon
+  /// AppBar ([homeSearchIcon]) atau bar cari di beranda ([homeSearchBar]). Hasil dibuka lewat jalur
+  /// baca yang sama dengan beranda — tugas dengan sheet detail, pengajuan/GAP/bundel dengan
+  /// navigasinya. Setelah kembali, beranda dimuat ulang supaya statusnya ikut berubah.
+  Future<void> _openSearch() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SearchPage(
+        owner: widget.owner,
+        store: widget.store,
+        user: widget.user,
+        data: widget.data,
+        api: widget.api,
+        submit: widget.submit,
+        onOpenTask: _openTaskSheet,
+        onOpenItem: _openItem,
+      ),
+    ));
+    if (mounted) await _load();
+  }
+
   /// Layar "Data & unduh" (doc 189): checklist apa yang sudah tersimpan di HP + kirim antrean.
   Future<void> _openData() async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -982,6 +1009,37 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+
+  /// Bar cari di beranda (mockup `proto/beranda_cari_v2.html`): satu pintu ke layar Cari, di atas
+  /// kartu TASK. Murni navigasi — tidak menyaring apa pun di sini, sehingga perilaku kartu TASK,
+  /// kartu MODUL/FAB, dan status peta tidak berubah.
+  Widget _homeSearchBar() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+    child: InkWell(
+      key: const Key('homeSearchBar'),
+      onTap: _openSearch,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: KC.border2),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.search, size: 18, color: KC.faint),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text('Cari tugas, pengajuan, petani, kebun…',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: KC.faint)),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   /// Kartu TASK di beranda: timeline padat (docs 185/187, opsi A3) — daftar penuh dari cache,
   /// dikelompokkan Terlewat -> Hari ini -> Besok -> tanggal berikutnya -> Selesai (hari ini).
@@ -1650,6 +1708,7 @@ class _HomePageState extends State<HomePage> {
       key: const Key('homeList'),
       padding: const EdgeInsets.only(bottom: 26),
       children: [
+        _homeSearchBar(),
         if (widget.user != null) _heroCard(),
         if (widget.error.isNotEmpty)
           _alert(
