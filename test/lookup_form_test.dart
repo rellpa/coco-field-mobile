@@ -154,6 +154,23 @@ void main() {
     expect(AcquisitionDraft.fromJson({...d.toJson(), 'kampungId': 'k', 'jenisId': 'j'}).readyToSubmit, isTrue);
   });
 
+  testWidgets('draft baru dari task DOP Akuisisi: petani & kampung target sudah terisi', (tester) async {
+    // Owner 2026-11-20: tombol "Kerjakan" pada task Akuisisi membuka form ini dengan target task,
+    // jadi petugas lapangan (PFF/Pemandu) tidak perlu memilih ulang petani/kampung.
+    final store = MemoryDraftStore();
+    await tester.pumpWidget(MaterialApp(home: AcquisitionDraftPage(
+        owner: 'fixture', store: store, mapTiles: false, startNew: true,
+        initialPetaniId: 'fx-pt-3', initialPetani: 'Petani Uji C',
+        initialKampungId: 'fx-kp-2', initialKampung: 'Kampung Contoh Dua')));
+    await tester.pumpAndSettle();
+    expect(tileValue(tester, 'petani'), 'Petani Uji C');
+    expect(tileValue(tester, 'kampung'), 'Kampung Contoh Dua');
+    expect(find.text('cocok data SIDX'), findsOneWidget);
+    await save(tester);
+    expect(savedDraft(store)['petaniId'], 'fx-pt-3');
+    expect(savedDraft(store)['kampungId'], 'fx-kp-2');
+  });
+
   testWidgets('ubah catatan saja dianggap perubahan belum disimpan', (tester) async {
     await pumpForm(tester);
     await goStep(tester, 1);

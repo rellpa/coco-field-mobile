@@ -59,17 +59,12 @@ void main() {
         'expectAccept': true,
         'expectStream': 'REHABILITATION',
       },
-      // tahun berjalan dengan tanggal lengkap -> DEVELOPMENT; gap tidak tersedia
-      {
-        'name': 'dev-gap-ditolak-avail',
-        'payload': p({
-          'gap': {
-            'answers': [1]
-          }
-        }, tahun: '2026-11-10'),
-        // pesan ASLI dari p1c_monev.js (pakai label Indonesia), bukan tebakan
-        'expectErr': 'Bagian Assessment GAP tidak tersedia untuk kebun stream DEVELOPMENT.',
-      },
+      // Catatan (owner 2026-11-20): kasus "kebun baru (DEVELOPMENT) + bagian GAP harus ditolak AVAIL"
+      // SUDAH TIDAK BERLAKU -- penilaian GAP kini boleh ikut untuk semua stream di jalur bundel, jadi
+      // pembangun payload app pun tidak lagi membuang bagian GAP untuk kebun baru.
+      // Penerimaan DEV+GAP diuji di sisi server: seed/p1e_bundle_build.test.js (kasus 8b + kasus 9).
+      // Di harness ini tidak bisa diuji karena payload GAP-nya harus lengkap dulu (konteks semu tanpa
+      // versi GAP), sehingga lebih jujur diuji di tempat yang memang punya konteks itu.
       // tahun tanpa tanggal -> PRESERVATION
       {
         'name': 'tahun-saja-preservation',

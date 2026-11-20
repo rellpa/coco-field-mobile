@@ -353,7 +353,11 @@ class AcquisitionDraftPage extends StatefulWidget {
     this.lookups = const FixtureLookups(),
     this.submit, this.user, this.openIndex, this.startNew = false, this.startHere = false,
     this.initialBundle = false,
+    this.initialPetaniId = '', this.initialPetani = '', this.initialKampungId = '', this.initialKampung = '',
   });
+  /// Target task DOP Akuisisi (doc/owner 2026-11-20): draft baru langsung terisi petani & kampung
+  /// dari task, supaya "Kerjakan" dari Tugas saya tidak minta petugas memilih ulang.
+  final String initialPetaniId, initialPetani, initialKampungId, initialKampung;
   /// Mode yang sudah dipilih di layar awal ([AcqModePage]). Form menyesuaikan tombolnya, jadi
   /// pilihan tidak ditanyakan dua kali.
   final bool initialBundle;
@@ -490,7 +494,10 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       final oi = widget.openIndex;
       if (widget.startNew || widget.startHere) {
         _activeIndex = null;
-        _showDraft(const AcquisitionDraft());
+        _showDraft(widget.startNew && widget.initialPetaniId.isNotEmpty
+            ? AcquisitionDraft(petaniId: widget.initialPetaniId, petani: widget.initialPetani,
+                kampungId: widget.initialKampungId, kampung: widget.initialKampung)
+            : const AcquisitionDraft());
         if (widget.startHere) {
           _message = 'Draft baru di lokasi Anda · belum disimpan';
           WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _suggestKampung(petani: false); });

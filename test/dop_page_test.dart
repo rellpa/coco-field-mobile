@@ -82,10 +82,10 @@ class _Srv implements ApiTransport {
 }
 
 Map<String, dynamic> _t(String code, String day, String act, {int assignee = 7, String status = 'OPEN', String alasan = '',
-    String type = 'PLAN', List<String> kebun = const ['kb-1']}) => {
+    String type = 'PLAN', List<String> kebun = const ['kb-1'], String petani = '', String kampung = ''}) => {
   'id': 'id-$code', 'task_code': code, 'tanggal': day, 'task_type': type, 'activity_type': act, 'status': status,
   'assigneeId': assignee, 'assignerId': 9, 'createdById': 9, 'alasan': alasan, 'kebun_list': [for (final k in kebun) {'kebunId': k}],
-  'monev_sections': ['gap', 'lp'],
+  'monev_sections': ['gap', 'lp'], 'targetPetaniId': petani, 'targetKampungId': kampung,
 };
 
 const _user = SessionUser(id: 7, username: 'ff', roles: ['plantext']);
@@ -93,7 +93,7 @@ final _now = DateTime.utc(2026, 11, 5, 4); // 12:00 WITA
 
 Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>> tasks, {bool offline = false,
     _Store? store, Future<void> Function(DopTask, String)? onWork, String? kebunId,
-    Future<void> Function(DopTask)? onSl}) async {
+    Future<void> Function(DopTask)? onSl, Future<void> Function(DopTask)? onAcq}) async {
   final srv = _Srv(tasks)..offline = offline;
   final st = store ?? _Store();
   final api = NocoApi(srv)..token = 'tok';
@@ -101,7 +101,8 @@ Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>
   await svc.load();
   final ev = _Ev();
   await tester.pumpWidget(MaterialApp(home: DopPage(store: st, user: _user, api: api, submit: svc,
-      kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'}, picker: _Picker(), evidenceStore: ev, now: _now, onWork: onWork, onSl: onSl, kebunId: kebunId)));
+      kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'}, picker: _Picker(), evidenceStore: ev, now: _now,
+      onWork: onWork, onSl: onSl, onAcq: onAcq, kebunId: kebunId)));
   await tester.pumpAndSettle();
   return (srv, st, ev);
 }
@@ -120,6 +121,28 @@ void _slTest() {
   });
 }
 
+/// Task Akuisisi kebun (owner 2026-11-20): dulu di HP diarahkan "lewat web", padahal web
+/// menolak PFF/Pemandu ("Peran Anda tidak bisa menambah kebun"). Sekarang dikerjakan di app:
+/// tombol Kerjakan membuka form akuisisi dengan petani/kampung target task.
+void _acqTest() {
+  testWidgets('Akuisisi: Kerjakan membuka form akuisisi + target task ikut', (tester) async {
+    final opened = <String>[];
+    await _pump(tester, [_t('A1', '2026-11-05', 'AKUISISI', kebun: const [], petani: '33', kampung: '77')],
+        onAcq: (t) async => opened.add('${t.code}|${t.targetPetaniId}|${t.targetKampungId}'));
+    expect(find.byKey(const Key('dopHint_A1')), findsNothing, reason: 'Akuisisi tidak lagi diarahkan ke web');
+    expect(tester.widget<FilledButton>(find.byKey(const Key('dopWork_A1'))).onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('dopWork_A1')));
+    await tester.pumpAndSettle();
+    expect(opened, ['A1|33|77']);
+  });
+
+  testWidgets('Akuisisi tanpa onAcq (mode contoh): disabled dengan alasan', (tester) async {
+    await _pump(tester, [_t('A2', '2026-11-05', 'AKUISISI', kebun: const [])]);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('dopWork_A2'))).onPressed, isNull);
+    expect(tester.widget<Text>(find.byKey(const Key('dopHint_A2'))).data, 'Akuisisi dibuka dari Beranda.');
+  });
+}
+
 Future<void> _fillSend(WidgetTester tester, String text) async {
   await tester.enterText(find.byKey(const Key('dopText')), text);
   await tester.tap(find.byKey(const Key('dopSend')));
@@ -129,6 +152,7 @@ Future<void> _fillSend(WidgetTester tester, String text) async {
 void main() {
   useNoGps();
   _slTest();
+  _acqTest();
   testWidgets('Lainnya: wajib evidence, lalu terkirim + task jadi Selesai', (tester) async {
     final (srv, st, _) = await _pump(tester, [_t('D1', '2026-11-05', 'LAINNYA'), _t('D2', '2026-11-06', 'LAINNYA')]);
     expect(find.text('KB-001 · Budi'), findsWidgets);

@@ -20,7 +20,7 @@ class DopPage extends StatefulWidget {
   const DopPage({super.key, required this.store, required this.user, this.api, this.submit,
       this.kebunLabels = const {}, this.petaniLabels = const {}, this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'), this.now, this.onWork, this.onSl,
-      this.location, this.kebunId});
+      this.onAcq, this.location, this.kebunId});
   /// Dari Peta kebun: hanya tugas yang menyasar kebun ini.
   final String? kebunId;
   /// GPS untuk cek lokasi vs batas kebun task saat tandai selesai.
@@ -29,6 +29,10 @@ class DopPage extends StatefulWidget {
   final Future<void> Function(DopTask t, String kebunId)? onWork;
   /// Kerjakan task Sekolah Lapang: buka catatan SL di app (P3).
   final Future<void> Function(DopTask t)? onSl;
+  /// Kerjakan task Akuisisi kebun: buka form akuisisi dengan petani/kampung target task terisi
+  /// (null = tombol disabled). Web hanya membuka form ini untuk PFC/SUP/AL; petugas lapangan
+  /// (PFF/Pemandu) mengajukan lewat app, jadi dari HP tombolnya harus jalan.
+  final Future<void> Function(DopTask t)? onAcq;
   final DraftStore store;
   final SessionUser user;
   final NocoApi? api;
@@ -164,8 +168,11 @@ class _DopPageState extends State<DopPage> {
     final p = dopActionHint(t, _today, widget.user.id, _level, dopStatus(t, _today).$2);
     if (p == null) return null;
     final hp = p.wOff.isEmpty
-        ? (t.activityType == 'SL' ? (widget.onSl == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w))
-            : widget.onWork == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w))
+        ? switch (t.activityType) {
+            'SL' => widget.onSl == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w),
+            'AKUISISI' => widget.onAcq == null ? 'Akuisisi dibuka dari Beranda.' : dopWorkHint(t, p.w),
+            _ => widget.onWork == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w),
+          }
         : '';
     return (w: p.w, wOff: p.wOff.isEmpty ? hp : p.wOff, mOff: p.mOff);
   }
@@ -337,8 +344,16 @@ class _DopPageState extends State<DopPage> {
     'ok' => PillTone.ok, 'bad' => PillTone.bad, 'info' => PillTone.info, _ => PillTone.neutral,
   };
 
-  /// Kerjakan Monev: satu kebun langsung, lebih dari satu pilih dulu (web: onPick).
+  /// Kerjakan: Akuisisi → form akuisisi (petani/kampung target task terisi), SL → catatan SL,
+  /// Monev → Kunjungan kebun (satu kebun langsung, lebih dari satu pilih dulu — web: onPick).
   Future<void> _work(DopTask t) async {
+    if (t.activityType == 'AKUISISI') {
+      final f = widget.onAcq;
+      if (f == null) return;
+      await f(t);
+      if (mounted) await _refresh();
+      return;
+    }
     if (t.activityType == 'SL') {
       final f = widget.onSl;
       if (f == null) return;

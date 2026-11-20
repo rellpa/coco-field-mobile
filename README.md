@@ -37,4 +37,10 @@ flutter analyze
 flutter build apk --debug
 ```
 
+## Aturan versi (sejak 2026-11-20, keputusan owner)
+
+Nomor versi (`pubspec.yaml` + `lib/app_update.dart`) **tidak** dinaikkan untuk setiap perubahan.
+Bump hanya untuk perubahan besar dan **harus** setelah owner mengonfirmasi. Perubahan kecil: **replace**
+saja — aset rilis ditimpa pada versi yang sama, tidak ada nomor versi baru (versi lama tidak dipakai lagi).
+
 Android build memerlukan JDK 17 pada mesin ini (`flutter config --jdk-dir=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`). License SDK Android belum sepenuhnya diterima menurut `flutter doctor`; kondisi build terbaru dicatat di implementation log 42.

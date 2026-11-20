@@ -47,14 +47,14 @@ class DopTask {
   const DopTask({
     required this.id, required this.code, required this.tanggal, this.assigneeId, this.assignerId,
     this.createdById, this.taskType = 'PLAN', this.activityType = '', this.sections = const [],
-    this.targetPetaniId = '', this.catatanTugas = '', this.catatanHasil = '', this.status = 'OPEN',
+    this.targetPetaniId = '', this.targetKampungId = '', this.catatanTugas = '', this.catatanHasil = '', this.status = 'OPEN',
     this.alasan = '', this.followup = '', this.closedAt = '', this.kebunIds = const [],
   });
   final String id, code, tanggal;
   final int? assigneeId, assignerId, createdById;
   final String taskType, activityType;
   final List<String> sections;
-  final String targetPetaniId, catatanTugas, catatanHasil, status, alasan, followup, closedAt;
+  final String targetPetaniId, targetKampungId, catatanTugas, catatanHasil, status, alasan, followup, closedAt;
   final List<String> kebunIds;
 
   String get day => tanggal.length >= 10 ? tanggal.substring(0, 10) : tanggal;
@@ -73,7 +73,8 @@ class DopTask {
       assigneeId: _int(j['assigneeId']), assignerId: _int(j['assignerId']), createdById: _int(j['createdById']),
       taskType: _s(j['task_type']), activityType: _s(j['activity_type']),
       sections: sec is List ? [for (final s in sec) '$s'] : const [],
-      targetPetaniId: _s(j['targetPetaniId']), catatanTugas: _s(j['catatan_tugas']),
+      targetPetaniId: _s(j['targetPetaniId']), targetKampungId: _s(j['targetKampungId']),
+      catatanTugas: _s(j['catatan_tugas']),
       catatanHasil: _s(j['catatan_hasil']), status: _s(j['status']), alasan: _s(j['alasan']),
       followup: _s(j['followup_action']), closedAt: _s(j['closed_at']), kebunIds: kl,
     );
@@ -82,7 +83,7 @@ class DopTask {
   Map<String, dynamic> toJson() => {
     'id': id, 'task_code': code, 'tanggal': tanggal, 'assigneeId': assigneeId, 'assignerId': assignerId,
     'createdById': createdById, 'task_type': taskType, 'activity_type': activityType, 'monev_sections': sections,
-    'targetPetaniId': targetPetaniId, 'catatan_tugas': catatanTugas, 'catatan_hasil': catatanHasil,
+    'targetPetaniId': targetPetaniId, 'targetKampungId': targetKampungId, 'catatan_tugas': catatanTugas, 'catatan_hasil': catatanHasil,
     'status': status, 'alasan': alasan, 'followup_action': followup, 'closed_at': closedAt, 'kebunIds': kebunIds,
   };
 
@@ -109,7 +110,8 @@ class DopTask {
 }
 
 /// Aksi (dopActions web v12): `kerjakan`, `update`, `manual` (tandai selesai), `alasan`, `lanjut`.
-/// Di HP: kerjakan = Monev (kind MONEV); update/lanjut/SL/Akuisisi tetap lewat web (lihat [dopWorkHint]).
+/// Di HP: kerjakan = Monev (kind MONEV) atau Akuisisi kebun (form akuisisi, target petani task
+/// sudah terisi); update/lanjut/SL tetap lewat web (lihat [dopWorkHint]).
 Set<String> dopActions(DopTask t, String today, int me, String level, String st) {
   final a = <String>{};
   if (t.status != 'OPEN' || st == 'Selesai') return a;
@@ -152,7 +154,6 @@ Set<String> dopActions(DopTask t, String today, int me, String level, String st)
 /// Alasan tambahan khusus HP untuk slot kerja yang diizinkan web tapi belum ada di app ('' = bisa di HP).
 String dopWorkHint(DopTask t, String w) {
   if (w == 'update') return 'Update laporan lewat web.';
-  if (t.activityType == 'AKUISISI') return 'Akuisisi dari task diisi lewat web.';
   if (t.activityType == 'MONEV' && t.kebunIds.isEmpty) return 'Task belum punya kebun.';
   return '';
 }
@@ -274,7 +275,7 @@ class DopStore {
 }
 
 const dopTaskFields = ['id', 'task_code', 'tanggal', 'assigneeId', 'assignerId', 'createdById', 'task_type',
-    'activity_type', 'monev_sections', 'targetPetaniId', 'catatan_tugas', 'catatan_hasil', 'status', 'alasan',
+    'activity_type', 'monev_sections', 'targetPetaniId', 'targetKampungId', 'catatan_tugas', 'catatan_hasil', 'status', 'alasan',
     'followup_action', 'closed_at'];
 
 /// Task milik saya: semua yang masih OPEN + riwayat 30 hari terakhir.

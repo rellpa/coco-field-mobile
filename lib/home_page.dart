@@ -32,7 +32,7 @@ import 'theme.dart';
 /// perjalanan pengajuan, menu bawah Beranda · Akun.
 
 /// Status pengajuan versi pengaju (disederhanakan dari doc 101 §3).
-enum SubSt { draft, fail, review, sidx, conflict, approved, rej, ok }
+enum SubSt { draft, fail, review, sidx, conflict, approved, rej, ok, blocked }
 
 const _stInfo = <SubSt, (String, PillTone, String)>{
   SubSt.draft: ('Draft', PillTone.neutral, 'Belum diajukan · tersimpan di HP'),
@@ -43,6 +43,8 @@ const _stInfo = <SubSt, (String, PillTone, String)>{
   SubSt.approved: ('Disetujui', PillTone.info, 'Sedang dimasukkan ke data utama'),
   SubSt.rej: ('Ditolak', PillTone.bad, 'Ditolak reviewer'),
   SubSt.ok: ('Diterima', PillTone.ok, 'Sudah masuk data kebun'),
+  SubSt.blocked: ('Sebagian masuk', PillTone.warn,
+    'Sebagian data masuk — sisanya perlu dikirim ulang'),
 };
 
 /// `review_status` server → status pengaju. Nilai tak dikenal = masih diproses.
@@ -51,7 +53,8 @@ SubSt subStFromServer(String s) => switch (s) {
   'NEEDS_REVIEW_CORRECTION' || 'CONFLICT' || 'PROMOTION_FAILED' => SubSt.conflict,
   'APPROVED' || 'PROMOTING' => SubSt.approved,
   'REJECTED' => SubSt.rej,
-  'PROMOTED' => SubSt.ok,
+  'APPLIED' || 'PROMOTED' => SubSt.ok,
+  'REVIEW_BLOCKED' => SubSt.blocked,
   _ => SubSt.review,
 };
 
@@ -448,7 +451,8 @@ class _HomePageState extends State<HomePage> {
     return roles.any(slCanInput);
   }
 
-  Future<void> _openAcq({int? index, bool fresh = false, bool here = false, bool? asBundle}) async {
+  Future<void> _openAcq({int? index, bool fresh = false, bool here = false, bool? asBundle,
+      String taskPetaniId = '', String taskPetani = '', String taskKampungId = '', String taskKampung = ''}) async {
     final b = widget.data;
     // Owner 2026-11-17: pilihan mode ditanyakan SEBELUM form, bukan di dalamnya. Hanya untuk
     // kunjungan BARU (fresh) — membuka draft lama tidak perlu ditanya lagi, modenya sudah tersimpan.
@@ -464,7 +468,9 @@ class _HomePageState extends State<HomePage> {
       MaterialPageRoute(
         builder: (_) => b == null
             ? AcquisitionDraftPage(owner: widget.owner, store: widget.store, openIndex: index,
-                startNew: fresh, initialBundle: bundleMode ?? false)
+                startNew: fresh, initialBundle: bundleMode ?? false,
+                initialPetaniId: taskPetaniId, initialPetani: taskPetani,
+                initialKampungId: taskKampungId, initialKampung: taskKampung)
             : AcquisitionDraftPage(
                 owner: widget.owner,
                 store: widget.store,
@@ -475,6 +481,8 @@ class _HomePageState extends State<HomePage> {
                 submit: widget.submit,
                 user: widget.user,
                 initialBundle: bundleMode ?? false,
+                initialPetaniId: taskPetaniId, initialPetani: taskPetani,
+                initialKampungId: taskKampungId, initialKampung: taskKampung,
               ),
       ),
     );
@@ -1093,12 +1101,21 @@ class _HomePageState extends State<HomePage> {
     final u = widget.user;
     if (u == null) return;
     final b = widget.data;
+    final petaniLabels = {for (final p in b?.petani ?? const <Map<String, dynamic>>[])
+      '${p['id']}': '${p['nama_lengkap'] ?? 'Petani'}'};
+    final kampungLabels = {for (final k in b?.kampung ?? const <Map<String, dynamic>>[])
+      '${k['id']}': '${k['name'] ?? 'Kampung'}'};
     await Navigator.push(context, MaterialPageRoute(builder: (_) => DopPage(
       store: widget.store, user: u, api: widget.api, submit: widget.submit,
       kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
-      petaniLabels: {for (final p in b?.petani ?? const <Map<String, dynamic>>[]) '${p['id']}': '${p['nama_lengkap'] ?? 'Petani'}'},
+      petaniLabels: petaniLabels,
       onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
       onSl: (t) => _openSl(date: t.day),
+      // Task Akuisisi: buka form akuisisi dengan petani/kampung target task sudah terisi.
+      // Petugas lapangan (PFF/Pemandu) memang mengajukan kebun baru lewat app, bukan lewat web.
+      onAcq: (t) => _openAcq(fresh: true,
+          taskPetaniId: t.targetPetaniId, taskPetani: petaniLabels[t.targetPetaniId] ?? '',
+          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? ''),
       kebunId: kebunId,
     )));
     if (mounted) await _load();

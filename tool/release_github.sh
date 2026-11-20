@@ -2,6 +2,9 @@
 # Rilis APK COCO ke GitHub Releases (owner 2026-11-10).
 #   bash tool/release_github.sh <akun/repo> [min_build] ["catatan rilis"]
 # Versi diambil dari pubspec.yaml (naikkan dulu + lib/app_update.dart appVersion/appBuild).
+#   ATURAN VERSI (owner 2026-11-20): versi hanya naik untuk perubahan besar & setelah owner konfirmasi.
+#   Untuk perubahan kecil tidak usah naikkan versi — script ini otomatis meng-REPLACE aset rilis yang
+#   sudah ada (tag versi sama, `gh release upload --clobber`) supaya tidak menumpuk rilis baru.
 # Asset: coco.apk + version.json. App cek .../releases/latest/download/version.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,5 +34,11 @@ v, b, m, n, url = sys.argv[1:]
 print(json.dumps({'version': v, 'build': int(b), 'min_build': int(m), 'apk_url': url, 'notes': n}))
 EOF
 cat "$OUT/version.json"
-gh release create "v$VER" "$OUT/coco.apk" "$OUT/version.json" --repo "$REPO" --title "COCO $VER" --notes "${NOTES:-COCO $VER}"
+if gh release view "v$VER" --repo "$REPO" >/dev/null 2>&1; then
+  echo "rilis v$VER sudah ada → replace aset (versi tidak dinaikkan, sesuai aturan versi)"
+  gh release upload "v$VER" "$OUT/coco.apk" "$OUT/version.json" --repo "$REPO" --clobber
+  if [ -n "$NOTES" ]; then gh release edit "v$VER" --repo "$REPO" --title "COCO $VER" --notes "$NOTES"; fi
+else
+  gh release create "v$VER" "$OUT/coco.apk" "$OUT/version.json" --repo "$REPO" --title "COCO $VER" --notes "${NOTES:-COCO $VER}"
+fi
 curl -sL "$BASE/version.json"; echo
