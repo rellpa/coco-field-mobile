@@ -101,24 +101,10 @@ class _DopPageState extends State<DopPage> {
     }
   }
 
-  /// Kirim satu aksi. Return null = diterima; pesan = ditolak server (tidak diantre).
+  /// Kirim satu aksi (lihat [dopSendAction]). Return null = diterima; pesan = ditolak server.
   /// ApiOffline/ApiUnauthorized dilempar (aksi tetap di antrean).
-  Future<String?> _send(DopAction a) async {
-    final svc = widget.submit;
-    if (svc == null) throw const ApiOffline('Belum login');
-    try {
-      final up = await svc.uploadAll([for (final f in a.evidence) (a.id, f)], widget.evidenceStore);
-      await svc.submit(id: a.id, kind: a.kind, payload: a.payload(up, userId: widget.user.id,
-          username: widget.user.username), capturedAt: a.at);
-      return null;
-    } on ApiOffline {
-      rethrow;
-    } on ApiUnauthorized {
-      rethrow;
-    } on ApiException catch (e) {
-      return e.message;
-    }
-  }
+  Future<String?> _send(DopAction a) => dopSendAction(a,
+      submit: widget.submit, user: widget.user, evidenceStore: widget.evidenceStore);
 
   Future<void> _flush() async {
     for (final a in List.of(_queue)) {
@@ -162,20 +148,10 @@ class _DopPageState extends State<DopPage> {
   Set<String> _acts(DopTask t) =>
       _queued(t) ? const {} : dopActions(t, _today, widget.user.id, _level, dopStatus(t, _today).$2);
 
-  /// Kartu: pasangan Kerjakan + Tandai selesai (v12). wOff/mOff '' = aktif.
-  ({String w, String wOff, String mOff})? _pair(DopTask t) {
-    if (_queued(t)) return null;
-    final p = dopActionHint(t, _today, widget.user.id, _level, dopStatus(t, _today).$2);
-    if (p == null) return null;
-    final hp = p.wOff.isEmpty
-        ? switch (t.activityType) {
-            'SL' => widget.onSl == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w),
-            'AKUISISI' => widget.onAcq == null ? 'Akuisisi dibuka dari Beranda.' : dopWorkHint(t, p.w),
-            _ => widget.onWork == null ? 'Kerjakan lewat web.' : dopWorkHint(t, p.w),
-          }
-        : '';
-    return (w: p.w, wOff: p.wOff.isEmpty ? hp : p.wOff, mOff: p.mOff);
-  }
+  /// Kartu: pasangan Kerjakan + Tandai selesai (v12) — aturannya di [dopActionPair].
+  ({String w, String wOff, String mOff})? _pair(DopTask t) => dopActionPair(t, today: _today,
+      me: widget.user.id, level: _level, queued: _queued(t), hasWork: widget.onWork != null,
+      hasSl: widget.onSl != null, hasAcq: widget.onAcq != null);
 
   bool _match(DopTask t) => switch (_flt) {
     'act' => _acts(t).any(const {'kerjakan', 'update', 'manual', 'alasan'}.contains) || _queued(t) || _rejected.containsKey(t.id),
@@ -189,11 +165,8 @@ class _DopPageState extends State<DopPage> {
     return [if (k.isNotEmpty) k.length > 2 ? '${k.take(2).join(', ')} +${k.length - 2}' : k.join(', '), ?p].join(' · ');
   }
 
-  static String fmtDay(String d) {
-    const bln = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    final x = DateTime.tryParse(d);
-    return x == null ? d : '${x.day} ${bln[x.month - 1]} ${x.year}';
-  }
+  /// Tanggal ringkas (`5 Nov 2026`) — lihat [dopFmtDay].
+  static String fmtDay(String d) => dopFmtDay(d);
 
   @override
   Widget build(BuildContext context) {
@@ -346,33 +319,10 @@ class _DopPageState extends State<DopPage> {
 
   /// Kerjakan: Akuisisi → form akuisisi (petani/kampung target task terisi), SL → catatan SL,
   /// Monev → Kunjungan kebun (satu kebun langsung, lebih dari satu pilih dulu — web: onPick).
+  /// Routing-nya di [dopWorkTask] supaya sama dengan detail task di beranda.
   Future<void> _work(DopTask t) async {
-    if (t.activityType == 'AKUISISI') {
-      final f = widget.onAcq;
-      if (f == null) return;
-      await f(t);
-      if (mounted) await _refresh();
-      return;
-    }
-    if (t.activityType == 'SL') {
-      final f = widget.onSl;
-      if (f == null) return;
-      await f(t);
-      if (mounted) await _refresh();
-      return;
-    }
-    final on = widget.onWork;
-    if (on == null || t.kebunIds.isEmpty) return;
-    var kid = t.kebunIds.first;
-    if (t.kebunIds.length > 1) {
-      final k = await pickKebun(context, title: 'Pilih kebun · ${t.code}', rowKey: (id) => 'dopPick_$id',
-        distances: kebunDistances(widget.store, widget.user.id, widget.location),
-        items: [for (final id in t.kebunIds) KebunPickItem.fromLabel(id, widget.kebunLabels[id] ?? 'Kebun')],
-      );
-      if (k == null || !mounted) return;
-      kid = k;
-    }
-    await on(t, kid);
+    await dopWorkTask(context, t, store: widget.store, user: widget.user, kebunLabels: widget.kebunLabels,
+        location: widget.location, onWork: widget.onWork, onSl: widget.onSl, onAcq: widget.onAcq);
     if (mounted) await _refresh();
   }
 
@@ -543,4 +493,62 @@ class _ActionSheetState extends State<_ActionSheet> {
       ),
     );
   }
+}
+
+/// Sheet aksi DOP (`Tandai selesai` / `Isi alasan`) — dipakai halaman "Tugas saya" dan detail task
+/// di beranda supaya kolom, validasi, evidence, dan konfirmasi bypass-nya cuma ada di satu tempat.
+Future<void> showDopActionSheet(
+  BuildContext context, {
+  required DopTask task,
+  required String kind,
+  required EvidencePicker picker,
+  required EvidenceStore evidenceStore,
+  required Future<String?> Function(DopAction) onSubmit,
+  DateTime? now,
+  Future<Map<String, dynamic>> Function(DopTask)? geo,
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  builder: (_) => _ActionSheet(task: task, kind: kind, picker: picker, evidenceStore: evidenceStore,
+      onSubmit: onSubmit, now: now, geo: geo),
+);
+
+/// Kerjakan satu task dari layar mana pun (halaman "Tugas saya" / detail task di beranda):
+/// Akuisisi → form akuisisi (petani/kampung target task ikut terisi), SL → catatan SL,
+/// lainnya → kunjungan kebun (pilih kebun dulu bila task menyasar lebih dari satu).
+Future<void> dopWorkTask(
+  BuildContext context,
+  DopTask t, {
+  required DraftStore store,
+  required SessionUser user,
+  required Map<String, String> kebunLabels,
+  LocationSource? location,
+  Future<void> Function(DopTask t, String kebunId)? onWork,
+  Future<void> Function(DopTask t)? onSl,
+  Future<void> Function(DopTask t)? onAcq,
+}) async {
+  if (t.activityType == 'AKUISISI') {
+    final f = onAcq;
+    if (f == null) return;
+    await f(t);
+    return;
+  }
+  if (t.activityType == 'SL') {
+    final f = onSl;
+    if (f == null) return;
+    await f(t);
+    return;
+  }
+  final on = onWork;
+  if (on == null || t.kebunIds.isEmpty) return;
+  var kid = t.kebunIds.first;
+  if (t.kebunIds.length > 1) {
+    final k = await pickKebun(context, title: 'Pilih kebun · ${t.code}', rowKey: (id) => 'dopPick_$id',
+      distances: kebunDistances(store, user.id, location),
+      items: [for (final id in t.kebunIds) KebunPickItem.fromLabel(id, kebunLabels[id] ?? 'Kebun')],
+    );
+    if (k == null) return;
+    kid = k;
+  }
+  await on(t, kid);
 }

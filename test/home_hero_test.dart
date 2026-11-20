@@ -46,7 +46,7 @@ void main() {
     await pumpHome(tester, MemStore(), user: me);
     expect(find.text('TASK'), findsOneWidget);
     expect(find.text('Data tugas belum tersimpan'), findsOneWidget);
-    expect(find.text('Buka Tugas saya'), findsOneWidget);
+    expect(find.text('Semua tugas'), findsOneWidget);
   });
 
   testWidgets('kartu TASK: hitung tugas hari ini dari cache DOP', (tester) async {
@@ -62,7 +62,7 @@ void main() {
     expect(find.textContaining('DOP-001'), findsOneWidget);
     expect(find.textContaining('SL-002'), findsOneWidget);
     expect(find.text('Lihat semua · 0 tugas lain'), findsNothing);
-    expect(find.text('Buka Tugas saya'), findsOneWidget);
+    expect(find.text('Semua tugas'), findsOneWidget);
   });
 
   testWidgets('kartu Hari ini: sisa tugas lain disebut di footer', (tester) async {

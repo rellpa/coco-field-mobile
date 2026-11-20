@@ -11,6 +11,7 @@ import 'bundle_store.dart';
 import 'demo_ui.dart' show DemoPill;
 import 'dop.dart' show DopStore, DopTask, dopActLabel;
 import 'dop_page.dart';
+import 'dop_task_sheet.dart' show showDopTaskSheet;
 import 'form_kit.dart';
 import 'gap.dart';
 import 'gap_page.dart';
@@ -776,7 +777,8 @@ class _HomePageState extends State<HomePage> {
     return '';
   }
 
-  /// Baris satu tugas di kartu "Hari ini".
+  /// Baris satu tugas di kartu "Hari ini" — diketuk untuk buka detail + aksi
+  /// (kerjakan / tandai selesai) langsung dari beranda (doc 186).
   Widget _taskRow(DopTask t, {bool first = false}) {
     final (icon, blue) = switch (t.activityType) {
       'MONEV' => (Icons.agriculture_outlined, true),
@@ -791,39 +793,44 @@ class _HomePageState extends State<HomePage> {
         ? kb
         : (t.catatanTugas.trim().isNotEmpty ? t.catatanTugas.trim() : 'Hari ini');
     final label = dopActLabel[t.activityType] ?? (t.activityType.isEmpty ? 'Tugas' : t.activityType);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(13, first ? 0 : 7, 13, 7),
-      child: Row(children: [
-        Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            color: blue ? KC.blueSoft : KC.greenSoft,
-            borderRadius: BorderRadius.circular(11),
+    return InkWell(
+      key: Key('homeTask_${t.code}'),
+      onTap: () => _openTaskSheet(t),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(13, first ? 0 : 7, 13, 7),
+        child: Row(children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: blue ? KC.blueSoft : KC.greenSoft,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, size: 18, color: blue ? KC.blue : KC.green),
           ),
-          child: Icon(icon, size: 18, color: blue ? KC.blue : KC.green),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                t.code.isEmpty ? label : '$label · ${t.code}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
-              ),
-              Text(
-                sub,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11.5, color: KC.muted),
-              ),
-            ],
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t.code.isEmpty ? label : '$label · ${t.code}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
+                ),
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: KC.muted),
+                ),
+              ],
+            ),
           ),
-        ),
-      ]),
+          const Icon(Icons.chevron_right, size: 18, color: KC.muted),
+        ]),
+      ),
     );
   }
 
@@ -887,7 +894,7 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Expanded(
                   child: Text(
-                    more > 0 ? 'Lihat semua · $more tugas lain' : 'Buka Tugas saya',
+                    more > 0 ? 'Lihat semua · $more tugas lain' : 'Semua tugas',
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.green),
                   ),
                 ),
@@ -897,6 +904,32 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Detail satu task DOP dari beranda (doc 186): info lengkap + Kerjakan / Tandai selesai /
+  /// Isi alasan, tanpa masuk halaman "Tugas saya". Aturannya sama dengan halaman itu
+  /// (`dop_task_sheet.dart`). Setelah aksi, beranda dimuat ulang supaya statusnya ikut berubah.
+  Future<void> _openTaskSheet(DopTask t) async {
+    final u = widget.user;
+    if (u == null) return;
+    final b = widget.data;
+    final petaniLabels = {for (final p in b?.petani ?? const <Map<String, dynamic>>[])
+      '${p['id']}': '${p['nama_lengkap'] ?? 'Petani'}'};
+    final kampungLabels = {for (final k in b?.kampung ?? const <Map<String, dynamic>>[])
+      '${k['id']}': '${k['name'] ?? 'Kampung'}'};
+    await showDopTaskSheet(context, task: t, user: u, store: widget.store, api: widget.api, submit: widget.submit,
+      now: widget.now,
+      kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
+      petaniLabels: petaniLabels,
+      kampungLabels: kampungLabels,
+      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+      onSl: (t) => _openSl(date: t.day),
+      // Task Akuisisi: buka form akuisisi dengan petani/kampung target task sudah terisi.
+      onAcq: (t) => _openAcq(fresh: true,
+          taskPetaniId: t.targetPetaniId, taskPetani: petaniLabels[t.targetPetaniId] ?? '',
+          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? ''),
+      onChanged: () { if (mounted) _load(); },
     );
   }
 

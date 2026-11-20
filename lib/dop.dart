@@ -3,8 +3,10 @@ import 'app_env.dart';
 
 import 'acquisition_rules.dart' show newClientSubmissionId, uuidV4Pattern;
 import 'evidence.dart';
+import 'kebun_geo.dart' show geoLabel;
 import 'main.dart' show DraftStore;
 import 'server.dart';
+import 'session.dart';
 
 /// DOP "Tugas saya" (P1b, doc 111). Aturan disalin dari web DOP v12
 /// (`js_blocks/dop/dop_main_v12.js`: dopLevel, dopStatus, dopActions, dopActionHint, dopManualErr,
@@ -31,6 +33,13 @@ String _p2(int v) => v.toString().padLeft(2, '0');
 String witaDay(DateTime t) {
   final x = t.toUtc().add(const Duration(hours: 8));
   return '${x.year}-${_p2(x.month)}-${_p2(x.day)}';
+}
+
+/// Tanggal ringkas untuk tampilan tugas (`5 Nov 2026`) — dipakai daftar & detail di app.
+String dopFmtDay(String d) {
+  const bln = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  final x = DateTime.tryParse(d);
+  return x == null ? d : '${x.day} ${bln[x.month - 1]} ${x.year}';
 }
 
 String dopLevel(List<String> roles) {
@@ -158,6 +167,24 @@ String dopWorkHint(DopTask t, String w) {
   return '';
 }
 
+/// Pasangan tombol tetap + alasan-disabled untuk satu task, dengan kemampuan app saat ini
+/// (`hasWork`/`hasSl`/`hasAcq`; false = tombol diarahkan ke web). Dipakai halaman "Tugas saya"
+/// dan detail task di beranda supaya aturannya cuma ada di satu tempat. null = tombol disembunyikan.
+({String w, String wOff, String mOff})? dopActionPair(DopTask t, {required String today, required int me,
+    required String level, bool queued = false, bool hasWork = true, bool hasSl = true, bool hasAcq = true}) {
+  if (queued) return null;
+  final p = dopActionHint(t, today, me, level, dopStatus(t, today).$2);
+  if (p == null) return null;
+  final hp = p.wOff.isEmpty
+      ? switch (t.activityType) {
+          'SL' => hasSl ? dopWorkHint(t, p.w) : 'Kerjakan lewat web.',
+          'AKUISISI' => hasAcq ? dopWorkHint(t, p.w) : 'Akuisisi dibuka dari Beranda.',
+          _ => hasWork ? dopWorkHint(t, p.w) : 'Kerjakan lewat web.',
+        }
+      : '';
+  return (w: p.w, wOff: p.wOff.isEmpty ? hp : p.wOff, mOff: p.mOff);
+}
+
 String _ddmm(String d) => d.length >= 10 ? '${d.substring(8, 10)}/${d.substring(5, 7)}' : d;
 
 String dopManualErr(DopTask t, String note, int nFiles) {
@@ -272,6 +299,54 @@ class DopStore {
   }
 
   Future<void> writeQueue(List<DopAction> q) => store.write(_qKey, jsonEncode([for (final a in q) a.toJson()]));
+}
+
+/// Kirim satu aksi DOP ke server: evidence diunggah dulu, lalu `mobile_submission:create`.
+/// Return null = diterima, pesan = ditolak server (jangan diantre). ApiOffline/ApiUnauthorized
+/// dilempar supaya pemanggil bisa mengantre dan mencoba lagi nanti.
+Future<String?> dopSendAction(DopAction a, {required SubmitService? submit, required SessionUser user,
+    required EvidenceStore evidenceStore}) async {
+  final svc = submit;
+  if (svc == null) throw const ApiOffline('Belum login');
+  try {
+    final up = await svc.uploadAll([for (final f in a.evidence) (a.id, f)], evidenceStore);
+    await svc.submit(id: a.id, kind: a.kind,
+        payload: a.payload(up, userId: user.id, username: user.username), capturedAt: a.at);
+    return null;
+  } on ApiOffline {
+    rethrow;
+  } on ApiUnauthorized {
+    rethrow;
+  } on ApiException catch (e) {
+    return e.message;
+  }
+}
+
+/// Kirim satu aksi dari layar mana pun (halaman "Tugas saya", detail task di beranda):
+/// sukses → cache task di HP langsung diperbarui; jaringan/sesi gagal → aksi masuk antrean
+/// `dopq:<uid>` supaya terkirim otomatis saat ada sinyal (aturan sama dengan halaman Tugas saya).
+/// `err` = ditolak server (pemanggil menampilkannya di sheet, aksi TIDAK diantre), `note` = pesan untuk petugas.
+Future<({String? err, String note})> dopPushAction(DopAction a, {required DopStore ds,
+    required SessionUser user, SubmitService? submit, required EvidenceStore evidenceStore}) async {
+  try {
+    final err = await dopSendAction(a, submit: submit, user: user, evidenceStore: evidenceStore);
+    if (err != null) return (err: err, note: '');
+    final (ts, at) = await ds.readTasks();
+    await ds.writeTasks([for (final t in ts) t.id == a.taskId ? t.applied(a) : t], at);
+    return (
+      err: null,
+      note: (a.kind == 'DOP_DONE' ? '${a.taskCode} ditandai selesai' : 'Alasan ${a.taskCode} terkirim') +
+          (a.geo == null ? '' : ' · ${geoLabel(a.geo).text}'),
+    );
+  } on ApiException catch (e) {
+    await ds.writeQueue([...await ds.readQueue(), a]);
+    return (
+      err: null,
+      note: e is ApiUnauthorized
+          ? 'Sesi login habis. ${a.taskCode} disimpan di HP, login ulang lalu buka tugasnya lagi.'
+          : '${a.taskCode} disimpan di HP, dikirim otomatis saat ada sinyal.',
+    );
+  }
 }
 
 const dopTaskFields = ['id', 'task_code', 'tanggal', 'assigneeId', 'assignerId', 'createdById', 'task_type',
