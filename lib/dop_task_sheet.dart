@@ -188,7 +188,8 @@ class _TaskSheetState extends State<_TaskSheet> {
                   FilledButton.icon(
                     key: const Key('homeWork'),
                     onPressed: pair.wOff.isEmpty ? () => Navigator.pop(context, 'work') : null,
-                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    // Ikon disamakan dengan beranda: play = Kerjakan, pensil+catatan = Update laporan.
+                    icon: Icon(pair.w == 'update' ? Icons.edit_note_outlined : Icons.play_arrow_rounded, size: 18),
                     label: Text(pair.w == 'update' ? 'Update laporan' : 'Kerjakan'),
                   ),
                   OutlinedButton.icon(

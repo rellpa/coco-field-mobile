@@ -370,7 +370,8 @@ class _DopPageState extends State<DopPage> {
                 child: Wrap(spacing: 8, runSpacing: 6, children: [
                   if (pair != null) ...[
                     FilledButton.icon(key: Key('dopWork_${t.code}'), onPressed: pair.wOff.isEmpty ? () => _work(t) : null,
-                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        // Ikon disamakan dengan beranda: play = Kerjakan, pensil+catatan = Update laporan.
+                        icon: Icon(pair.w == 'update' ? Icons.edit_note_outlined : Icons.play_arrow_rounded, size: 18),
                         label: Text(pair.w == 'update' ? 'Update laporan' : 'Kerjakan')),
                     OutlinedButton.icon(key: Key('dopDone_${t.code}'), onPressed: pair.mOff.isEmpty ? () => _openDone(t) : null,
                         icon: const Icon(Icons.task_alt_outlined, size: 18), label: const Text('Tandai selesai')),

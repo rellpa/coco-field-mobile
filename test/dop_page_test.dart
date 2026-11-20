@@ -155,6 +155,24 @@ void main() {
   useNoGps();
   _slTest();
   _acqTest();
+
+  // Ikon tombol kerja disamakan dengan beranda (laporan user 2026-11-21: di halaman DOP masih play).
+  testWidgets('ikon tombol kerja = ikon beranda: Kerjakan pakai play, Update laporan pakai pensil-catatan', (tester) async {
+    IconData workIcon(String code) => tester
+        .widget<Icon>(find.descendant(of: find.byKey(Key('dopWork_$code')), matching: find.byType(Icon)))
+        .icon!;
+    await _pump(tester, [
+      _t('K1', '2026-11-05', 'MONEV'), // hari ini -> Kerjakan
+      _t('U1', '2026-11-04', 'MONEV'), // sudah lewat -> Update laporan
+    ]);
+    await tester.tap(find.byKey(const Key('dopFlt_all')));
+    await tester.pumpAndSettle();
+
+    expect(workIcon('K1'), Icons.play_arrow_rounded);
+    expect(find.descendant(of: find.byKey(const Key('dopWork_K1')), matching: find.text('Kerjakan')), findsOneWidget);
+    expect(workIcon('U1'), Icons.edit_note_outlined);
+    expect(find.descendant(of: find.byKey(const Key('dopWork_U1')), matching: find.text('Update laporan')), findsOneWidget);
+  });
   testWidgets('Lainnya: wajib evidence, lalu terkirim + task jadi Selesai', (tester) async {
     final (srv, st, _) = await _pump(tester, [_t('D1', '2026-11-05', 'LAINNYA'), _t('D2', '2026-11-06', 'LAINNYA')]);
     expect(find.text('KB-001 · Budi'), findsWidgets);
