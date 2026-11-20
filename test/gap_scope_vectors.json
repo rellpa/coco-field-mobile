@@ -1,0 +1,209 @@
+{
+ "catatan": "Dibuat seed/gap_scope_parity.test.js — jangan diedit manual.",
+ "kasus": [
+  {
+   "stream": "DEVELOPMENT",
+   "devFinal": false,
+   "contDone": false,
+   "auto": "DEV",
+   "allowed": [
+    "DEV",
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "",
+    "PRES_CONT": "Scope ini tidak tersedia untuk kebun tersebut."
+   }
+  },
+  {
+   "stream": "DEVELOPMENT",
+   "devFinal": true,
+   "contDone": false,
+   "auto": "DEV",
+   "allowed": [
+    "DEV",
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "",
+    "PRES_CONT": "Scope ini tidak tersedia untuk kebun tersebut."
+   }
+  },
+  {
+   "stream": "DEVELOPMENT",
+   "devFinal": true,
+   "contDone": true,
+   "auto": "DEV",
+   "allowed": [
+    "DEV",
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "",
+    "PRES_CONT": "Scope ini tidak tersedia untuk kebun tersebut."
+   }
+  },
+  {
+   "stream": "PRESERVATION",
+   "devFinal": false,
+   "contDone": false,
+   "auto": "FULL",
+   "allowed": [
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "Kebun sudah lewat fase Development (stream PRESERVATION).",
+    "PRES_CONT": "Continuation butuh GAP Development yang sudah FINAL."
+   }
+  },
+  {
+   "stream": "PRESERVATION",
+   "devFinal": true,
+   "contDone": false,
+   "auto": "PRES_CONT",
+   "allowed": [
+    "PRES_CONT",
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "Kebun sudah lewat fase Development (stream PRESERVATION).",
+    "PRES_CONT": ""
+   }
+  },
+  {
+   "stream": "PRESERVATION",
+   "devFinal": true,
+   "contDone": true,
+   "auto": "FULL",
+   "allowed": [
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "Kebun sudah lewat fase Development (stream PRESERVATION).",
+    "PRES_CONT": "Continuation untuk kebun ini sudah ada."
+   }
+  },
+  {
+   "stream": "PRESERVATION",
+   "devFinal": false,
+   "contDone": true,
+   "auto": "FULL",
+   "allowed": [
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "Kebun sudah lewat fase Development (stream PRESERVATION).",
+    "PRES_CONT": "Continuation butuh GAP Development yang sudah FINAL."
+   }
+  },
+  {
+   "stream": "REHABILITATION",
+   "devFinal": true,
+   "contDone": false,
+   "auto": "FULL",
+   "allowed": [
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "Kebun sudah lewat fase Development (stream REHABILITATION).",
+    "PRES_CONT": "Scope ini tidak tersedia untuk kebun tersebut."
+   }
+  },
+  {
+   "stream": "REHABILITATION",
+   "devFinal": false,
+   "contDone": false,
+   "auto": "FULL",
+   "allowed": [
+    "FULL"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "Kebun sudah lewat fase Development (stream REHABILITATION).",
+    "PRES_CONT": "Continuation butuh GAP Development yang sudah FINAL."
+   }
+  },
+  {
+   "stream": "UNKNOWN",
+   "devFinal": false,
+   "contDone": false,
+   "auto": "FULL",
+   "allowed": [
+    "FULL",
+    "DEV"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "",
+    "PRES_CONT": "Scope ini tidak tersedia untuk kebun tersebut."
+   }
+  },
+  {
+   "stream": "UNKNOWN",
+   "devFinal": true,
+   "contDone": true,
+   "auto": "FULL",
+   "allowed": [
+    "FULL",
+    "DEV"
+   ],
+   "label": {
+    "DEV": "Development GAP",
+    "PRES_CONT": "GAP continuation Preservation",
+    "FULL": "GAP lengkap (9 aspek)"
+   },
+   "alasan": {
+    "DEV": "",
+    "PRES_CONT": "Scope ini tidak tersedia untuk kebun tersebut."
+   }
+  }
+ ]
+}

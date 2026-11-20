@@ -16,7 +16,9 @@ String fmtScore(double? v) => v == null ? '—' : v.toStringAsFixed(2);
 class GapAssessmentCard extends StatelessWidget {
   const GapAssessmentCard({super.key, required this.pkg, required this.scope, required this.version,
       required this.answers, required this.onSet, this.ro = false, this.error, this.footer = const [],
-      this.keyPrefix = 'gap'});
+      this.keyPrefix = 'gap', this.bolehGantiPaket = false});
+  /// Paket boleh diganti petugas (form GAP mandiri, owner 2026-11-20) — hanya mengubah keterangan.
+  final bool bolehGantiPaket;
   final GapPackage pkg;
   final String scope;
   final int version;
@@ -50,8 +52,10 @@ class GapAssessmentCard extends StatelessWidget {
       Text('${GapPackage.scopeLabels[scope] ?? scope} · GAP v$version · $n/${ps.length} terisi',
           key: Key('${p}GapHead'), style: const TextStyle(fontSize: 12, color: KC.muted)),
       const SizedBox(height: 4),
-      const Text('Jenis GAP ditentukan otomatis dari stream & riwayat GAP kebun. Parameter lain boleh kosong.',
-          style: TextStyle(fontSize: 12, color: KC.muted)),
+      Text(bolehGantiPaket
+              ? 'Paket penilaian default otomatis dari stream & riwayat GAP kebun, boleh diganti di atas. Parameter lain boleh kosong.'
+              : 'Jenis GAP ditentukan otomatis dari stream & riwayat GAP kebun. Parameter lain boleh kosong.',
+          style: const TextStyle(fontSize: 12, color: KC.muted)),
       if (error != null) Hint(error!, color: KC.error),
       const SizedBox(height: 6),
       for (final a in byAsp.entries)

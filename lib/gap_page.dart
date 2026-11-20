@@ -98,6 +98,7 @@ class _GapPageState extends State<GapPage> {
   String _savedJson = '';
   final _date = TextEditingController();
   final _notes = TextEditingController();
+  final _reason = TextEditingController();
   String _message = '';
   bool _picking = false;
   bool _busy = false;
@@ -140,7 +141,7 @@ class _GapPageState extends State<GapPage> {
 
   @override
   void dispose() {
-    _date.dispose(); _notes.dispose();
+    _date.dispose(); _notes.dispose(); _reason.dispose();
     super.dispose();
   }
 
@@ -151,14 +152,37 @@ class _GapPageState extends State<GapPage> {
     return GapDraft(id: a.id, kebunId: a.kebunId, kebunLabel: a.kebunLabel, scope: a.scope,
         packageVersion: a.packageVersion, configId: a.configId, date: _date.text.trim(),
         notes: _notes.text.trim(), answers: Map.of(a.answers), createdAt: a.createdAt,
-        evidence: List.of(a.evidence), geo: a.geo);
+        evidence: List.of(a.evidence), geo: a.geo,
+        scopeSource: a.scopeSource, scopeReason: _reason.text.trim());
+  }
+
+  /// Konteks kebun (stream + riwayat GAP) untuk aturan pilihan paket; null kalau kebun
+  /// ini tidak ada di data GAP HP (pemilih paket tidak ditampilkan).
+  GapKebunContext? _ctxFor(GapDraft d) =>
+      widget.kebun.where((k) => k.id == d.kebunId).firstOrNull;
+
+  /// Petugas menukar paket penilaian. Jawaban di luar paket baru dilepas (dihitung di
+  /// [GapDraft.switchScope]) dan jumlahnya diberitahukan.
+  void _pickScope(String code) {
+    final d = _active, pkg = _pkg;
+    final k = d == null ? null : _ctxFor(d);
+    if (d == null || pkg == null || k == null || d.scope == code) return;
+    final auto = gapScopeAuto(k);
+    if (!gapScopeOptions(k).allows(code)) return;
+    final buang = d.switchScope(pkg, code, auto: auto);
+    setState(() {
+      if (code == auto) _reason.text = '';
+      _message = buang == 0
+          ? 'Paket penilaian: ${GapScopeOptions.labelOf(code)}'
+          : '$buang jawaban dilepas karena tidak ada di paket ${GapScopeOptions.labelOf(code)}';
+    });
   }
 
   void _open(GapDraft d) {
     final copy = GapDraft.fromJson(d.toJson())!;
     setState(() {
       _active = copy;
-      _date.text = copy.date; _notes.text = copy.notes;
+      _date.text = copy.date; _notes.text = copy.notes; _reason.text = copy.scopeReason;
       _savedJson = _drafts.any((x) => x.id == d.id) ? jsonEncode(copy.toJson()) : '';
       _message = '';
     });
@@ -474,7 +498,8 @@ class _GapPageState extends State<GapPage> {
           Card(child: ListTile(
             key: Key('gapDraft-${d.id}'),
             title: Text('${widget.submit?.isSent(d.id) ?? false ? '✓ ' : ''}${d.kebunLabel}'),
-            subtitle: Text('${GapPackage.scopeLabels[d.scope] ?? d.scope} · '
+            subtitle: Text('${GapPackage.scopeLabels[d.scope] ?? d.scope}'
+                '${d.scopeSource == 'OVERRIDE' ? ' (dipilih)' : ''} · '
                 '${d.answers.length}/${pkg.paramsFor(d.scope).length} terisi · '
                 '${d.date.isEmpty ? 'tanpa tanggal' : d.date}'),
             onTap: () => _open(d),
@@ -488,6 +513,8 @@ class _GapPageState extends State<GapPage> {
     final d = _active!;
     final missing = gapMissing(_snapshot(), pkg, today: widget.today);
     final ro = _sent;
+    // Aturan pilihan paket (owner 2026-11-20): default otomatis per stream, boleh ditimpa.
+    final opsi = _ctxFor(d) == null ? null : gapScopeOptions(_ctxFor(d)!);
     final today = _ymd(widget.today ?? DateTime.now());
     Widget note(String t, {bool ok = false, Key? key}) => Container(
       key: key, width: double.infinity,
@@ -522,7 +549,44 @@ class _GapPageState extends State<GapPage> {
       body: withNetBanner(widget.submit?.api, ListView(padding: const EdgeInsets.only(bottom: 24), children: [
         if (d.geo != null) note(geoLabel(d.geo).text, ok: geoLabel(d.geo).ok, key: const Key('gapGeo')),
         FormCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${GapPackage.scopeLabels[d.scope]} · ${d.kebunLabel}', style: const TextStyle(fontSize: 12.5, color: KC.text2)),
+          Row(children: [
+            const Expanded(child: Text('Paket penilaian GAP',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KC.text))),
+            Text(d.scopeSource == 'OVERRIDE' ? 'dipilih sendiri' : 'otomatis',
+                key: const Key('gapScopeTag'),
+                style: TextStyle(fontSize: 12, color: d.scopeSource == 'OVERRIDE' ? KC.warn : KC.muted)),
+          ]),
+          const SizedBox(height: 6),
+          if (opsi == null)
+            Text('${GapPackage.scopeLabels[d.scope] ?? d.scope} · ${d.kebunLabel}',
+                style: const TextStyle(fontSize: 12.5, color: KC.text2))
+          else ...[
+            Text('Default dari stream kebun: ${GapScopeOptions.labelOf(opsi.auto)}. Boleh diganti kalau ada '
+                'keperluan khusus, salah pilih, atau temuan di lapangan.',
+                style: const TextStyle(fontSize: 12, color: KC.muted)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final code in const ['DEV', 'PRES_CONT', 'FULL'])
+                ChoiceChip(
+                  key: Key('gapScope-$code'),
+                  label: Text('${GapScopeOptions.labelOf(code)} (${pkg.paramsFor(code).length})'),
+                  selected: d.scope == code,
+                  onSelected: (ro || !opsi.allows(code)) ? null : (_) => _pickScope(code),
+                ),
+            ]),
+            for (final code in const ['DEV', 'PRES_CONT'])
+              if (!opsi.allows(code))
+                Padding(padding: const EdgeInsets.only(top: 6),
+                    child: Text('${GapScopeOptions.labelOf(code)} tidak bisa dipakai: ${opsi.blockReason(code)}',
+                        key: Key('gapScopeWhy-$code'), style: const TextStyle(fontSize: 12, color: KC.warn))),
+            if (d.scopeSource == 'OVERRIDE') ...[
+              const SizedBox(height: 12),
+              const FieldLabel('Alasan pilih paket ini', optional: true),
+              TextFormField(key: const Key('gapScopeReason'), controller: _reason, enabled: !ro, minLines: 1, maxLines: 2,
+                  decoration: const InputDecoration(hintText: 'mis. kebun baru, tanggal tanam belum ada'),
+                  onChanged: (_) => setState(() {})),
+            ],
+          ],
           const SizedBox(height: 10),
           const FieldLabel('Tanggal penilaian', required: true),
           KDateField(key: const Key('gapDate'), value: _date.text, last: today, enabled: !ro,
@@ -530,6 +594,7 @@ class _GapPageState extends State<GapPage> {
           const SizedBox(height: 12),
         ])),
         GapAssessmentCard(
+          bolehGantiPaket: true,
           keyPrefix: 'gap', pkg: pkg, scope: d.scope, version: d.packageVersion, answers: d.answers, ro: ro,
           onSet: (pid, rid) => setState(() { if (rid == null) { d.answers.remove(pid); } else { d.answers[pid] = rid; } }),
           footer: [

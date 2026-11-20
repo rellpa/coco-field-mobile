@@ -323,6 +323,8 @@ Map<String, dynamic> gapPayload(GapDraft d, GapPackage pkg, Map<String, Map<Stri
     'kind': 'GAP',
     'client_submission_id': d.id,
     'kebun_id': d.kebunId, 'kebun_label': d.kebunLabel, 'scope_code': d.scope,
+    // Paket dipilih sendiri atau ikut stream: reviewer perlu tahu (owner 2026-11-20).
+    'scope_source': d.scopeSource, 'scope_reason': d.scopeReason,
     'formula_version': d.packageVersion, 'config_id': d.configId,
     'assessment_date': d.date, 'notes': d.notes,
     'geo_check': ?d.geo,
