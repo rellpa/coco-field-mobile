@@ -15,7 +15,14 @@ $SSH "$HOST" 'set -e
   sudo rsync -a --delete /tmp/coco_new/ /var/www/coco/
   sudo chown -R www-data:www-data /var/www/coco
   [ -f /etc/nginx/sites-available/coco ] && sudo cp /etc/nginx/sites-available/coco /tmp/nginx_coco.prev
-  sudo cp /tmp/nginx_coco.conf /etc/nginx/sites-available/coco
+  # Insiden 20 Nov 2026: template conf di repo sempat tertinggal (versi lama: /api ke STAGING,
+  # tanpa /demo-api) dan menimpa conf live → login demo mati + login produksi nyasar ke staging.
+  # Sekarang conf live DIPERTAHANKAN kecuali sengaja: FORCE_CONF=1.
+  if [ -f /etc/nginx/sites-available/coco ] && [ "'"${FORCE_CONF:-0}"'" != "1" ]; then
+    echo "conf nginx live dipertahankan (template repo tidak dipasang; set FORCE_CONF=1 untuk menimpa)"
+  else
+    sudo cp /tmp/nginx_coco.conf /etc/nginx/sites-available/coco
+  fi
   sudo ln -sf /etc/nginx/sites-available/coco /etc/nginx/sites-enabled/coco
   if ! sudo nginx -t; then
     echo "nginx -t gagal: config coco dikembalikan"
