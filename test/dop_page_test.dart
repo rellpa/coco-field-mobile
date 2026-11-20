@@ -93,7 +93,8 @@ final _now = DateTime.utc(2026, 11, 5, 4); // 12:00 WITA
 
 Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>> tasks, {bool offline = false,
     _Store? store, Future<void> Function(DopTask, String)? onWork, String? kebunId,
-    Future<void> Function(DopTask)? onSl, Future<void> Function(DopTask)? onAcq}) async {
+    Future<void> Function(DopTask)? onSl, Future<void> Function(DopTask)? onAcq,
+    Map<String, String>? kebunLabels, Map<String, String>? petaniLabels}) async {
   final srv = _Srv(tasks)..offline = offline;
   final st = store ?? _Store();
   final api = NocoApi(srv)..token = 'tok';
@@ -101,7 +102,8 @@ Future<(_Srv, _Store, _Ev)> _pump(WidgetTester tester, List<Map<String, dynamic>
   await svc.load();
   final ev = _Ev();
   await tester.pumpWidget(MaterialApp(home: DopPage(store: st, user: _user, api: api, submit: svc,
-      kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'}, picker: _Picker(), evidenceStore: ev, now: _now,
+      kebunLabels: kebunLabels ?? const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Sari'},
+      petaniLabels: petaniLabels ?? const {}, picker: _Picker(), evidenceStore: ev, now: _now,
       onWork: onWork, onSl: onSl, onAcq: onAcq, kebunId: kebunId)));
   await tester.pumpAndSettle();
   return (srv, st, ev);
@@ -334,5 +336,88 @@ void main() {
     expect(find.text('Tugas · KB-002 · Sari'), findsOneWidget);
     expect(find.byKey(const Key('dopTask_T2')), findsOneWidget);
     expect(find.byKey(const Key('dopTask_T1')), findsNothing);
+  });
+
+  // --- F2 (doc 187, opsi B3): daftar tugas padat + pencarian + filter, semua dari cache HP ---
+  testWidgets('F2: cari kode tugas menyaring daftar', (tester) async {
+    await _pump(tester, [_t('DOP-1042', '2026-11-05', 'MONEV'), _t('DOP-1043', '2026-11-05', 'MONEV')]);
+    expect(find.byKey(const Key('dopTask_DOP-1042')), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_DOP-1043')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('dopSearch')), 'dop-1042');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_DOP-1042')), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_DOP-1043')), findsNothing);
+    expect(find.text('Tidak ada tugas yang cocok'), findsNothing);
+  });
+
+  testWidgets('F2: cari nama kebun/petani menyaring daftar', (tester) async {
+    await _pump(tester, [
+      _t('KB-A', '2026-11-05', 'MONEV', kebun: ['kb-2']),
+      _t('PT-A', '2026-11-05', 'MONEV', kebun: ['kb-1'], petani: '33'),
+    ], kebunLabels: const {'kb-1': 'KB-001 · Budi', 'kb-2': 'KB-002 · Melati'},
+        petaniLabels: const {'33': 'Sari Dewi'});
+    await tester.enterText(find.byKey(const Key('dopSearch')), 'sari');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_PT-A')), findsOneWidget, reason: 'cocok nama petani');
+    expect(find.byKey(const Key('dopTask_KB-A')), findsNothing);
+    await tester.enterText(find.byKey(const Key('dopSearch')), 'melati');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_KB-A')), findsOneWidget, reason: 'cocok nama kebun');
+    expect(find.byKey(const Key('dopTask_PT-A')), findsNothing);
+  });
+
+  testWidgets('F2: chip status menyaring daftar (Terlambat / Hari ini / Besok)', (tester) async {
+    await _pump(tester, [
+      _t('LATE', '2026-11-03', 'MONEV'),
+      _t('TODAY', '2026-11-05', 'MONEV'),
+      _t('TOMORROW', '2026-11-06', 'MONEV'),
+    ]);
+    await tester.tap(find.byKey(const Key('dopFlt_terlambat')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_LATE')), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_TODAY')), findsNothing);
+    expect(find.byKey(const Key('dopTask_TOMORROW')), findsNothing);
+    await tester.tap(find.byKey(const Key('dopFlt_hari')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_TODAY')), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_LATE')), findsNothing);
+    await tester.tap(find.byKey(const Key('dopFlt_besok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_TOMORROW')), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_TODAY')), findsNothing);
+  });
+
+  testWidgets('F2: filter jenis aktivitas + pencarian jalan bersamaan', (tester) async {
+    await _pump(tester, [
+      _t('M-KB1', '2026-11-05', 'MONEV', kebun: ['kb-1']),
+      _t('M-KB2', '2026-11-05', 'MONEV', kebun: ['kb-2']),
+      _t('S-KB1', '2026-11-05', 'SL', kebun: ['kb-1']),
+    ]);
+    await tester.tap(find.byKey(const Key('dopFltKind_MONEV')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_S-KB1')), findsNothing, reason: 'filter jenis: MONEV saja');
+    await tester.enterText(find.byKey(const Key('dopSearch')), 'budi');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopTask_M-KB1')), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_M-KB2')), findsNothing);
+    expect(find.byKey(const Key('dopTask_S-KB1')), findsNothing);
+  });
+
+  testWidgets('F2: hasil kosong menampilkan pesan "Tidak ada tugas yang cocok"', (tester) async {
+    await _pump(tester, [_t('Z9', '2026-11-05', 'MONEV')]);
+    await tester.enterText(find.byKey(const Key('dopSearch')), 'tidak-ada-sama-sekali');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dopKosong')), findsOneWidget);
+    expect(find.text('Tidak ada tugas yang cocok'), findsOneWidget);
+    expect(find.byKey(const Key('dopTask_Z9')), findsNothing);
+  });
+
+  testWidgets('F2: ketuk baris tugas membuka sheet detail (showDopTaskSheet)', (tester) async {
+    await _pump(tester, [_t('DONE1', '2026-11-05', 'MONEV', status: 'DONE_MANUAL')]);
+    await tester.tap(find.byKey(const Key('dopFlt_all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dopTask_DONE1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('homeTaskMeta')), findsOneWidget);
   });
 }

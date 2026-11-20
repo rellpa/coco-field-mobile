@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'acquisition_rules.dart' show newClientSubmissionId;
 import 'doc_slots.dart';
 import 'dop.dart';
+import 'dop_filter.dart';
+import 'dop_task_sheet.dart' show showDopTaskSheet;
 import 'evidence.dart';
 import 'form_kit.dart';
 import 'kebun_geo.dart';
@@ -45,25 +47,33 @@ class DopPage extends StatefulWidget {
   State<DopPage> createState() => _DopPageState();
 }
 
-const _dopFilters = [('act', 'Perlu tindakan'), ('all', 'Semua'), ('done', 'Selesai')];
-
 class _DopPageState extends State<DopPage> {
   late final DopStore _ds = DopStore(widget.store, widget.user.id);
+  /// Kotak cari (chip status/jenis cukup state biasa).
+  final _qCtrl = TextEditingController();
   List<DopTask> _tasks = [];
   List<DopAction> _queue = [];
-  String _at = '', _err = '', _msg = '', _flt = 'act';
+  String _at = '', _err = '', _msg = '', _flt = 'act', _kind = '', _q = '';
   bool _loading = true, _busy = false;
   /// Pesan tolak server per task (dari kirim ulang antrean).
   final Map<String, String> _rejected = {};
 
   DateTime get _now => widget.now ?? DateTime.now();
   String get _today => witaDay(_now);
+  /// Tanggal besok (chip "Besok").
+  String get _tomorrow => dopDayPlus(_today, 1);
   String get _level => dopLevel(widget.user.roles);
 
   @override
   void initState() {
     super.initState();
     _init();
+  }
+
+  @override
+  void dispose() {
+    _qCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _init() async {
@@ -153,11 +163,16 @@ class _DopPageState extends State<DopPage> {
       me: widget.user.id, level: _level, queued: _queued(t), hasWork: widget.onWork != null,
       hasSl: widget.onSl != null, hasAcq: widget.onAcq != null);
 
-  bool _match(DopTask t) => switch (_flt) {
-    'act' => _acts(t).any(const {'kerjakan', 'update', 'manual', 'alasan'}.contains) || _queued(t) || _rejected.containsKey(t.id),
-    'done' => t.status != 'OPEN',
-    _ => true,
-  };
+  /// Tugas yang aksinya bisa dikerjakan (dari [dopActions]) — bukan soal antrean/ditolak.
+  bool _act(DopTask t) => _acts(t).any(const {'kerjakan', 'update', 'manual', 'alasan'}.contains);
+
+  bool _statusHit(DopTask t, String status) => dopFltStatusHit(t, status, today: _today, tomorrow: _tomorrow,
+      act: _act(t), queued: _queued(t), rejected: _rejected.containsKey(t.id));
+
+  /// Status + jenis aktivitas + kata kunci pencarian — semua dihitung dari data di HP,
+  /// tanpa permintaan jaringan (doc 187, F2). Filter dan pencarian jalan bersamaan.
+  bool _hit(DopTask t) => _statusHit(t, _flt) && dopFltKindHit(t, _kind) &&
+      dopSearchHit(t, _q, kebunLabels: widget.kebunLabels, petaniLabels: widget.petaniLabels);
 
   String _kebunText(DopTask t) {
     final k = [for (final id in t.kebunIds) widget.kebunLabels[id] ?? 'Kebun'];
@@ -171,8 +186,12 @@ class _DopPageState extends State<DopPage> {
   @override
   Widget build(BuildContext context) {
     final kid = widget.kebunId;
-    final list = [for (final t in _tasks) if (_match(t) && (kid == null || t.kebunIds.contains(kid))) t]
-      ..sort((a, b) => b.day.compareTo(a.day));
+    // Daftar dasar: tugas dalam lingkup kebun ini, murni dari cache HP (tanpa request baru).
+    final base = [for (final t in _tasks) if (kid == null || t.kebunIds.contains(kid)) t];
+    final list = [for (final t in base) if (_hit(t)) t]..sort((a, b) => b.day.compareTo(a.day));
+    // Hitungan pada chip (mockup B3): dihitung dari daftar dasar, bukan dari hasil tersaring.
+    final statusN = {for (final (k, _) in dopFltStatuses) k: [for (final t in base) if (_statusHit(t, k)) t].length};
+    final kindN = {for (final k in dopFltKinds) k: [for (final t in base) if (dopFltKindHit(t, k)) t].length};
     return Scaffold(
       appBar: AppBar(title: Text(kid == null ? 'Tugas saya' : 'Tugas · ${widget.kebunLabels[kid] ?? 'kebun ini'}',
           overflow: TextOverflow.ellipsis), actions: [
@@ -183,14 +202,8 @@ class _DopPageState extends State<DopPage> {
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(key: const Key('dopList'), padding: const EdgeInsets.only(bottom: 24), children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-            child: Wrap(spacing: 8, children: [
-              for (final (k, l) in _dopFilters)
-                ChoiceChip(key: Key('dopFlt_$k'), label: Text(l), selected: _flt == k,
-                    onSelected: (_) => setState(() => _flt = k)),
-            ]),
-          ),
+          _searchBar(),
+          _chips(statusN, kindN),
           if (_err.isNotEmpty) _banner(_err, bad: true, key: const Key('dopError')),
           if (_queue.isNotEmpty)
             _banner('${_queue.length} aksi menunggu dikirim. Dikirim otomatis saat diperbarui dan ada sinyal.',
@@ -199,16 +212,59 @@ class _DopPageState extends State<DopPage> {
           if (_at.isNotEmpty)
             Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Text('Diperbarui ${_stamp(_at)}', style: const TextStyle(fontSize: 12, color: KC.muted))),
+          if (!_loading && list.isNotEmpty)
+            Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Text(_summary(base.length, list.length), key: const Key('dopCount'),
+                    style: const TextStyle(fontSize: 12, color: KC.muted))),
           if (_loading)
             const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
           else if (list.isEmpty)
-            _empty()
+            _empty(noMatch: base.isNotEmpty)
           else
             for (final t in list) _card(t),
         ]),
       ),
     );
   }
+
+  /// Baris pencarian: menyaring daftar yang sudah ada di HP — kode tugas, kebun, atau petani.
+  Widget _searchBar() => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+    child: TextField(
+      key: const Key('dopSearch'),
+      controller: _qCtrl,
+      onChanged: (v) => setState(() => _q = v),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'Cari kode tugas, kebun, atau petani',
+        prefixIcon: const Icon(Icons.search, size: 20),
+        suffixIcon: _q.isEmpty ? null : IconButton(key: const Key('dopSearchClear'), tooltip: 'Hapus pencarian',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () { _qCtrl.clear(); setState(() => _q = ''); }),
+      ),
+    ),
+  );
+
+  /// Chip status (berhitung) + chip jenis aktivitas — istilah mengikuti mockup B3.
+  Widget _chips(Map<String, int> statusN, Map<String, int> kindN) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        for (final (k, l) in dopFltStatuses)
+          ChoiceChip(key: Key('dopFlt_$k'), label: Text('$l · ${statusN[k] ?? 0}'), selected: _flt == k,
+              onSelected: (_) => setState(() => _flt = k)),
+      ]),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        for (final k in dopFltKinds)
+          ChoiceChip(key: Key('dopFltKind_${k.isEmpty ? 'all' : k}'),
+              label: Text(k.isEmpty ? dopFltKindLabel(k) : '${dopFltKindLabel(k)} · ${kindN[k] ?? 0}'),
+              selected: _kind == k, onSelected: (_) => setState(() => _kind = k)),
+      ]),
+    ]),
+  );
+
+  String _summary(int total, int shown) => shown == total ? '$shown tugas' : '$shown dari $total tugas';
 
   String _stamp(String iso) {
     final t = DateTime.tryParse(iso)?.toLocal();
@@ -217,20 +273,22 @@ class _DopPageState extends State<DopPage> {
     return '${fmtDay(witaDay(t))} ${two(t.hour)}:${two(t.minute)}';
   }
 
-  Widget _empty() {
+  Widget _empty({required bool noMatch}) {
     final none = _tasks.isEmpty;
     final (title, body) = none && _at.isEmpty
         ? ('Daftar tugas belum terunduh', 'Tarik ke bawah atau ketuk perbarui saat ada sinyal.')
         : none
         ? ('Belum ada tugas', 'Tugas DOP yang diberikan ke Anda muncul di sini.')
+        : noMatch
+        ? ('Tidak ada tugas yang cocok', 'Ubah kata kunci atau filter status/jenis aktivitas.')
         : _flt == 'act'
         ? ('Tidak ada yang perlu ditindak', 'Semua tugas sudah beres. Lihat "Semua" untuk riwayat.')
         : ('Tidak ada tugas di filter ini', 'Coba filter lain.');
     return Padding(
-      key: const Key('dopEmpty'),
+      key: noMatch ? const Key('dopKosong') : const Key('dopEmpty'),
       padding: const EdgeInsets.fromLTRB(30, 40, 30, 30),
       child: Column(children: [
-        const Icon(Icons.event_available_outlined, size: 44, color: Color(0xFF9FD3B4)),
+        Icon(noMatch ? Icons.search_off : Icons.event_available_outlined, size: 44, color: const Color(0xFF9FD3B4)),
         const SizedBox(height: 8),
         Text(title, textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: KC.text)),
@@ -253,59 +311,85 @@ class _DopPageState extends State<DopPage> {
     child: Text(text, style: TextStyle(fontSize: 13, color: bad ? KC.error : KC.text)),
   );
 
+  /// Kartu tugas ringkas (mockup B3): ikon jenis · aktivitas/tanggal · kode · kebun/petani ·
+  /// status. Baris diketuk → sheet detail yang sama dengan beranda ([showDopTaskSheet]); tombol
+  /// cepat tetap lewat jalur lama ([dopWorkTask] / [showDopActionSheet]).
   Widget _card(DopTask t) {
     final (tone, label) = dopStatus(t, _today);
     final acts = _acts(t);
     final pair = _pair(t);
     final rej = _rejected[t.id];
     final sub = _kebunText(t);
-    return Container(
-      key: Key('dopTask_${t.code}'),
-      margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: KC.border2)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text('${t.actLabel} · ${fmtDay(t.day)}',
-              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: KC.text))),
-          _queued(t) ? const Pill('Menunggu kirim', tone: PillTone.warn) : Pill(label, tone: _tone(tone)),
-        ]),
-        const SizedBox(height: 2),
-        Text([t.code, if (t.taskType == 'CATATAN') 'Catatan', if (t.sections.isNotEmpty)
-            t.sections.map((s) => dopSecLabel[s] ?? s).join(', ')].join(' · '),
-            style: const TextStyle(fontSize: 12, color: KC.muted)),
-        if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
-            child: Text(sub, style: const TextStyle(fontSize: 13, color: KC.text2))),
-        if (t.catatanTugas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
-            child: Text(t.catatanTugas, maxLines: 3, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, color: KC.text2))),
-        if (t.catatanHasil.isNotEmpty) _line('Hasil', t.catatanHasil),
-        if (t.alasan.isNotEmpty) _line('Alasan', t.alasan),
-        if (rej != null) Padding(padding: const EdgeInsets.only(top: 6),
-            child: Text(rej, key: Key('dopRej_${t.code}'), style: const TextStyle(fontSize: 12.5, color: KC.error))),
-        if (pair != null || acts.contains('alasan')) Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Wrap(spacing: 8, runSpacing: 6, children: [
-            if (pair != null) ...[
-              FilledButton.icon(key: Key('dopWork_${t.code}'), onPressed: pair.wOff.isEmpty ? () => _work(t) : null,
-                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                  label: Text(pair.w == 'update' ? 'Update laporan' : 'Kerjakan')),
-              OutlinedButton.icon(key: Key('dopDone_${t.code}'), onPressed: pair.mOff.isEmpty ? () => _openDone(t) : null,
-                  icon: const Icon(Icons.task_alt_outlined, size: 18), label: const Text('Tandai selesai')),
-            ],
-            if (acts.contains('alasan'))
-              OutlinedButton.icon(key: Key('dopReason_${t.code}'), onPressed: () => _openReason(t),
-                  icon: const Icon(Icons.edit_note_outlined, size: 18), label: Text(t.alasan.isEmpty ? 'Isi alasan' : 'Ubah alasan')),
-          ]),
+    final (icon, blue) = switch (t.activityType) {
+      'MONEV' => (Icons.agriculture_outlined, true),
+      'AKUISISI' => (Icons.pentagon_outlined, false),
+      'SL' => (Icons.school_outlined, false),
+      _ => (Icons.event_note_outlined, true),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: KC.border2)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('dopTask_${t.code}'),
+          onTap: () => _openDetail(t),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(width: 28, height: 28, decoration: BoxDecoration(
+                    color: blue ? KC.blueSoft : KC.greenSoft, borderRadius: BorderRadius.circular(9)),
+                    child: Icon(icon, size: 16, color: blue ? KC.blue : KC.green)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${t.actLabel} · ${fmtDay(t.day)}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: KC.text)),
+                  const SizedBox(height: 1),
+                  Text([t.code, if (t.taskType == 'CATATAN') 'Catatan', if (t.sections.isNotEmpty)
+                      t.sections.map((s) => dopSecLabel[s] ?? s).join(', ')].join(' · '),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, color: KC.muted)),
+                ])),
+                const SizedBox(width: 8),
+                _queued(t) ? const Pill('Menunggu kirim', tone: PillTone.warn) : Pill(label, tone: _tone(tone)),
+              ]),
+              if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5, left: 38),
+                  child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, color: KC.text2))),
+              if (t.catatanTugas.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4),
+                  child: Text(t.catatanTugas, maxLines: 3, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, color: KC.text2))),
+              if (t.catatanHasil.isNotEmpty) _line('Hasil', t.catatanHasil),
+              if (t.alasan.isNotEmpty) _line('Alasan', t.alasan),
+              if (rej != null) Padding(padding: const EdgeInsets.only(top: 6),
+                  child: Text(rej, key: Key('dopRej_${t.code}'), style: const TextStyle(fontSize: 12.5, color: KC.error))),
+              if (pair != null || acts.contains('alasan')) Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(spacing: 8, runSpacing: 6, children: [
+                  if (pair != null) ...[
+                    FilledButton.icon(key: Key('dopWork_${t.code}'), onPressed: pair.wOff.isEmpty ? () => _work(t) : null,
+                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        label: Text(pair.w == 'update' ? 'Update laporan' : 'Kerjakan')),
+                    OutlinedButton.icon(key: Key('dopDone_${t.code}'), onPressed: pair.mOff.isEmpty ? () => _openDone(t) : null,
+                        icon: const Icon(Icons.task_alt_outlined, size: 18), label: const Text('Tandai selesai')),
+                  ],
+                  if (acts.contains('alasan'))
+                    OutlinedButton.icon(key: Key('dopReason_${t.code}'), onPressed: () => _openReason(t),
+                        icon: const Icon(Icons.edit_note_outlined, size: 18), label: Text(t.alasan.isEmpty ? 'Isi alasan' : 'Ubah alasan')),
+                ]),
+              ),
+              // HP tidak punya hover: alasan tombol disabled ditulis di bawahnya
+              if (pair != null && (pair.wOff.isNotEmpty || pair.mOff.isNotEmpty)) Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text({if (pair.wOff.isNotEmpty) pair.wOff, if (pair.mOff.isNotEmpty) pair.mOff}.join(' '),
+                    key: Key('dopHint_${t.code}'), style: const TextStyle(fontSize: 12, color: KC.muted)),
+              ),
+            ]),
+          ),
         ),
-        // HP tidak punya hover: alasan tombol disabled ditulis di bawahnya
-        if (pair != null && (pair.wOff.isNotEmpty || pair.mOff.isNotEmpty)) Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text({if (pair.wOff.isNotEmpty) pair.wOff, if (pair.mOff.isNotEmpty) pair.mOff}.join(' '),
-              key: Key('dopHint_${t.code}'), style: const TextStyle(fontSize: 12, color: KC.muted)),
-        ),
-      ]),
+      ),
     );
   }
 
@@ -329,14 +413,33 @@ class _DopPageState extends State<DopPage> {
   Future<void> _openDone(DopTask t) => _sheet(t, 'DOP_DONE');
   Future<void> _openReason(DopTask t) => _sheet(t, 'DOP_REASON');
 
+  /// Sheet aksi cepat (Tandai selesai / Isi alasan) — pakai sheet yang sama dengan beranda
+  /// ([showDopActionSheet]) supaya kolom, validasi, evidence, dan konfirmasi bypass cuma ada di
+  /// satu tempat. Pengiriman tetap lewat [_submitAction] (antrean HP + pesan halaman ini).
   Future<void> _sheet(DopTask t, String kind) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _ActionSheet(task: t, kind: kind, picker: widget.picker, evidenceStore: widget.evidenceStore,
-          onSubmit: _submitAction, now: widget.now,
-          geo: (t) => captureGeo(widget.location, widget.store, widget.user.id, t.kebunIds, now: () => widget.now ?? DateTime.now())),
-    );
+    await showDopActionSheet(context, task: t, kind: kind, picker: widget.picker,
+        evidenceStore: widget.evidenceStore, onSubmit: _submitAction, now: widget.now,
+        geo: (t) => captureGeo(widget.location, widget.store, widget.user.id, t.kebunIds,
+            now: () => widget.now ?? DateTime.now()));
+  }
+
+  /// Ketuk baris tugas → sheet detail yang sama dengan beranda ([showDopTaskSheet]) — satu
+  /// jalur aksi; setelah aksi, daftar dibaca ulang dari cache HP (tanpa request jaringan).
+  Future<void> _openDetail(DopTask t) async {
+    await showDopTaskSheet(context, task: t, user: widget.user, store: widget.store, api: widget.api,
+        submit: widget.submit, now: widget.now, kebunLabels: widget.kebunLabels, petaniLabels: widget.petaniLabels,
+        location: widget.location, picker: widget.picker, evidenceStore: widget.evidenceStore,
+        onWork: widget.onWork, onSl: widget.onSl, onAcq: widget.onAcq,
+        onChanged: () { if (mounted) _reload(); });
+    if (mounted) await _reload();
+  }
+
+  /// Baca ulang cache tugas + antrean di HP (dipakai setelah aksi dari sheet detail).
+  Future<void> _reload() async {
+    final (t, at) = await _ds.readTasks();
+    final q = await _ds.readQueue();
+    if (!mounted) return;
+    setState(() { _tasks = t; _at = at; _queue = q; });
   }
 }
 
