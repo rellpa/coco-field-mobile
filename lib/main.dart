@@ -1509,6 +1509,10 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     showTiles: widget.mapTiles,
     onChanged: (t) => setState(() => _polygonInput.text = t),
     neighbors: _neighbors,
+    // Catatan wilayah peta untuk layar "Data & unduh" (doc 189): nama = petani/kampung draft.
+    store: widget.store,
+    userId: widget.user?.id,
+    areaName: _petani.text.trim().isNotEmpty ? _petani.text.trim() : _kampung.text.trim(),
     footer: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_activeArea != null) ...[
         const SizedBox(height: 6),

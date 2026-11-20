@@ -7,10 +7,11 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'acquisition_rules.dart';
-import 'main.dart' show parsePolygonVertices, polygonNeedsReview;
+import 'main.dart' show DraftStore, parsePolygonVertices, polygonNeedsReview;
 import 'form_kit.dart';
 import 'kebun_geo.dart' show KebunGeo, fmtM2, overlapLabel, polygonOverlaps;
 import 'kebun_map_page.dart' show KbCluster, KebunLayer;
+import 'offline_map.dart' show SavedMapArea, writeSavedMapArea;
 import 'theme.dart';
 import 'tile_cache.dart';
 
@@ -143,6 +144,9 @@ class PolygonEditorView extends StatefulWidget {
     this.showTiles = true,
     this.footer,
     this.neighbors = const [],
+    this.store,
+    this.userId,
+    this.areaName = '',
   });
   final String input;
   final ValueChanged<String> onChanged;
@@ -153,6 +157,11 @@ class PolygonEditorView extends StatefulWidget {
   final bool showTiles;
   /// Isi tambahan di bawah tombol (mis. koordinat manual).
   final Widget? footer;
+  /// Penyimpanan + pemilik catatan wilayah peta (doc 189). Bila null, area tidak dicatat.
+  final DraftStore? store;
+  final int? userId;
+  /// Nama wilayah yang dicatat (mis. nama petani). Kosong = pakai koordinat area.
+  final String areaName;
 
   @override
   State<PolygonEditorView> createState() => _PolygonEditorViewState();
@@ -326,8 +335,10 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
       actions: [TextButton(onPressed: () { cancel = true; Navigator.pop(c); }, child: const Text('Batal'))],
     ));
     String msg;
+    var failed = 0;
+    var gagalSimpan = false;
     try {
-      final failed = await saveTiles(tiles, cancelled: () => cancel,
+      failed = await saveTiles(tiles, cancelled: () => cancel,
           onProgress: (d, f) => progress.value = (d, f));
       msg = cancel ? 'Penyimpanan peta dibatalkan.'
           : failed == 0 ? 'Peta area ini tersimpan. Bisa dibuka tanpa sinyal.'
@@ -335,6 +346,29 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
           : 'Peta tersimpan sebagian ($failed potongan gagal). Coba simpan lagi saat sinyal bagus.';
     } on StateError catch (e) {
       msg = e.message;
+      gagalSimpan = true;
+    }
+    // Catat wilayah ini supaya layar "Data & unduh" (doc 189) bisa menampilkan daftar peta
+    // tersimpan per wilayah. Id dari batas area (4 desimal) -> menyimpan area yang sama menimpa
+    // catatan lama, bukan menumpuk. Gagal mencatat tidak boleh menggagalkan pesan unduhan.
+    final savedTiles = cancel || gagalSimpan ? 0 : tiles.length - failed;
+    if (savedTiles > 0) {
+      final st = widget.store, uid = widget.userId;
+      if (st != null && uid != null) {
+        final nama = widget.areaName.trim().isNotEmpty
+            ? widget.areaName.trim()
+            : 'Area ${b.south.toStringAsFixed(3)}, ${b.east.toStringAsFixed(3)}';
+        try {
+          await writeSavedMapArea(st, uid, SavedMapArea(
+            id: '${b.south.toStringAsFixed(4)},${b.west.toStringAsFixed(4)},'
+                '${b.north.toStringAsFixed(4)},${b.east.toStringAsFixed(4)}',
+            name: nama,
+            tiles: savedTiles,
+          ));
+        } catch (_) {
+          /* catatan wilayah bersifat informasi; unduhan tetap dianggap berhasil */
+        }
+      }
     }
     if (!mounted) return;
     if (!cancel) Navigator.of(context).pop();
