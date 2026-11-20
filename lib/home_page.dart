@@ -8,8 +8,9 @@ import 'bundle_send.dart';
 import 'acq_mode_page.dart';
 import 'bundle_hub.dart';
 import 'bundle_store.dart';
+import 'data_page.dart';
 import 'demo_ui.dart' show DemoPill;
-import 'dop.dart' show DopAction, DopStore, DopTask, dopActLabel, dopActionPair, dopFmtDay, dopLevel;
+import 'dop.dart' show DopAction, DopStore, DopTask, dopActLabel, dopActionPair, dopFlushQueue, dopFmtDay, dopLevel;
 import 'dop_page.dart';
 import 'dop_task_sheet.dart' show showDopTaskSheet, dopTaskCommand;
 import 'form_kit.dart';
@@ -659,6 +660,12 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
         actions: [
+          IconButton(
+            key: const Key('dataStatus'),
+            tooltip: 'Data & unduh',
+            onPressed: _openData,
+            icon: const Icon(Icons.download_for_offline_outlined),
+          ),
           if (widget.onSync != null)
             IconButton(
               key: const Key('syncData'),
@@ -865,6 +872,34 @@ class _HomePageState extends State<HomePage> {
         icon: const Icon(Icons.task_alt_outlined),
       ),
     ]);
+  }
+
+  /// Layar "Data & unduh" (doc 189): checklist apa yang sudah tersimpan di HP + kirim antrean.
+  Future<void> _openData() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => DataPage(
+        owner: widget.owner,
+        store: widget.store,
+        user: widget.user,
+        data: widget.data,
+        api: widget.api,
+        onSync: widget.onSync,
+        onFlush: widget.user == null ? null : _flushQueue,
+        syncing: widget.syncing,
+        now: widget.now,
+      ),
+    ));
+    if (mounted) await _load();
+  }
+
+  /// Kirim aksi DOP yang masih mengantre di HP (tombol "Kirim sekarang" di layar Data & unduh).
+  Future<void> _flushQueue() async {
+    final u = widget.user;
+    if (u == null) return;
+    final r = await dopFlushQueue(store: widget.store, user: u, submit: widget.submit);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.note)));
+    await _load();
   }
 
   /// Aksi cepat dari baris tugas beranda — satu jalur dengan sheet detail ([dopTaskCommand]):

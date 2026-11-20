@@ -181,3 +181,85 @@ class OfflineMapController extends ChangeNotifier {
   @visibleForTesting
   Set<String> get savedIds => _saved;
 }
+
+// ---------------------------------------------------------------------------
+// Daftar wilayah peta tersimpan (doc 189 §3 blok 4 — checklist "Data & unduh").
+//
+// `maptiles:<uid>` hanya mencatat potongan ubin yang sudah ada DAN tidak
+// menyimpan nama wilayah, jadi layar checklist tidak bisa menampilkan baris per
+// wilayah darinya. Karena itu wilayah dicatat terpisah di `mapareas:<uid>`
+// (id + nama + jumlah ubin). Modul peta adalah satu-satunya pemilik catatan ini
+// supaya layar tidak menulis kunci penyimpanan sendiri.
+// ---------------------------------------------------------------------------
+
+/// Satu wilayah peta (area) yang disimpan untuk dipakai tanpa sinyal.
+class SavedMapArea {
+  const SavedMapArea({required this.id, required this.name, required this.tiles});
+  final String id;
+  final String name;
+
+  /// Jumlah ubin (potongan peta) yang tersimpan untuk wilayah ini.
+  final int tiles;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'tiles': tiles};
+
+  static SavedMapArea? fromJson(Object? j) {
+    if (j is! Map || j['id'] is! String) return null;
+    final t = j['tiles'];
+    return SavedMapArea(
+      id: j['id'] as String,
+      name: '${j['name'] ?? ''}',
+      tiles: t is int ? t : int.tryParse('${t ?? ''}') ?? 0,
+    );
+  }
+}
+
+String savedMapAreaKey(int userId) => 'mapareas:$userId';
+
+/// Wilayah peta tersimpan [userId]. Catatan rusak/kosong = daftar kosong.
+Future<List<SavedMapArea>> readSavedMapAreas(DraftStore store, int userId) async {
+  String? raw;
+  try {
+    raw = await store.read(savedMapAreaKey(userId));
+  } catch (_) {
+    return <SavedMapArea>[];
+  }
+  if (raw == null || raw.trim().isEmpty) return <SavedMapArea>[];
+  try {
+    final j = jsonDecode(raw);
+    return j is List ? [for (final x in j) ?SavedMapArea.fromJson(x)] : <SavedMapArea>[];
+  } on FormatException {
+    return <SavedMapArea>[];
+  }
+}
+
+/// Tambah/ganti satu wilayah (id sama = ditimpa). Dipakai saat peta area diunduh.
+Future<void> writeSavedMapArea(DraftStore store, int userId, SavedMapArea area) async {
+  final all = await readSavedMapAreas(store, userId)..removeWhere((a) => a.id == area.id);
+  all.add(area);
+  await store.write(savedMapAreaKey(userId), jsonEncode([for (final a in all) a.toJson()]));
+}
+
+/// Hapus satu wilayah tersimpan. `false` = id tidak ada (tidak menulis apa pun).
+Future<bool> deleteSavedMapArea(DraftStore store, int userId, String areaId) async {
+  final all = await readSavedMapAreas(store, userId);
+  final before = all.length;
+  all.removeWhere((a) => a.id == areaId);
+  if (all.length == before) return false;
+  await store.write(savedMapAreaKey(userId), jsonEncode([for (final a in all) a.toJson()]));
+  return true;
+}
+
+/// Jumlah ubin peta yang sudah tersimpan di HP (`maptiles:<uid>` — kunci yang sama dengan
+/// [OfflineMapController]). Dipakai layar "Data & unduh" supaya peta yang tersimpan sebelum
+/// catatan per wilayah ada tetap terlihat. Catatan rusak/kosong = 0.
+Future<int> readSavedTileCount(DraftStore store, int userId) async {
+  try {
+    final raw = await store.read('maptiles:$userId');
+    if (raw == null || raw.trim().isEmpty) return 0;
+    final j = jsonDecode(raw);
+    return j is List ? j.length : 0;
+  } catch (_) {
+    return 0;
+  }
+}

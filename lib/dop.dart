@@ -349,6 +349,51 @@ Future<({String? err, String note})> dopPushAction(DopAction a, {required DopSto
   }
 }
 
+/// Kirim semua aksi DOP yang masih mengantre di HP (`dopq:<uid>`) — dipakai tombol
+/// "Kirim sekarang" di layar "Data & unduh".
+///
+/// Aturannya sama dengan pengiriman satu aksi ([dopPushAction]): aksi yang DITOLAK server
+/// dibuang dari antrean, sedangkan gangguan jaringan/sesi membuat aksi itu **dan sisanya**
+/// tetap mengantre (tidak ada aksi yang hilang).
+Future<({int sent, int left, String note})> dopFlushQueue({
+  required DraftStore store,
+  required SessionUser user,
+  SubmitService? submit,
+  EvidenceStore evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'),
+}) async {
+  final ds = DopStore(store, user.id);
+  final q = await ds.readQueue();
+  if (q.isEmpty) return (sent: 0, left: 0, note: 'Tidak ada aksi yang menunggu kirim.');
+  final sisa = <DopAction>[];
+  var sent = 0, ditolak = 0, stop = false;
+  for (final a in q) {
+    if (stop) {
+      sisa.add(a);
+      continue;
+    }
+    try {
+      final err = await dopSendAction(a, submit: submit, user: user, evidenceStore: evidenceStore);
+      if (err != null) {
+        ditolak++;
+        continue;
+      }
+      sent++;
+      final (ts, at) = await ds.readTasks();
+      await ds.writeTasks([for (final t in ts) t.id == a.taskId ? t.applied(a) : t], at);
+    } on ApiException {
+      stop = true;
+      sisa.add(a);
+    }
+  }
+  await ds.writeQueue(sisa);
+  final note = [
+    if (sent > 0) '$sent aksi terkirim',
+    if (ditolak > 0) '$ditolak ditolak server',
+    if (sisa.isNotEmpty) '${sisa.length} masih menunggu sinyal',
+  ].join(' · ');
+  return (sent: sent, left: sisa.length, note: note.isEmpty ? 'Tidak ada aksi yang menunggu kirim.' : note);
+}
+
 const dopTaskFields = ['id', 'task_code', 'tanggal', 'assigneeId', 'assignerId', 'createdById', 'task_type',
     'activity_type', 'monev_sections', 'targetPetaniId', 'targetKampungId', 'catatan_tugas', 'catatan_hasil', 'status', 'alasan',
     'followup_action', 'closed_at'];
