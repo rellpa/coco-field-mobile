@@ -82,7 +82,7 @@ void main() {
   });
 
   testWidgets('beranda: tandai selesai → catatan wajib, offline disimpan di HP', (tester) async {
-    final store = await pumpHome(tester, [task('DOP-002', '2026-11-16')]);
+    final store = await _pumpHome(tester, [task('DOP-002', '2026-11-16')]);
     await tapTask(tester, 'DOP-002');
     await tester.tap(find.byKey(const Key('homeDone')));
     await tester.pumpAndSettle();
