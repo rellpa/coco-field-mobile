@@ -9,9 +9,9 @@ import 'acq_mode_page.dart';
 import 'bundle_hub.dart';
 import 'bundle_store.dart';
 import 'demo_ui.dart' show DemoPill;
-import 'dop.dart' show DopStore, DopTask, dopActLabel;
+import 'dop.dart' show DopAction, DopStore, DopTask, dopActLabel, dopActionPair, dopFmtDay, dopLevel;
 import 'dop_page.dart';
-import 'dop_task_sheet.dart' show showDopTaskSheet;
+import 'dop_task_sheet.dart' show showDopTaskSheet, dopTaskCommand;
 import 'form_kit.dart';
 import 'gap.dart';
 import 'gap_page.dart';
@@ -358,6 +358,8 @@ class _HomePageState extends State<HomePage> {
   List<GapDraft> _gap = [];
   /// Cache task DOP/SL di HP (`dop:<uid>`) — dipakai kartu "Hari ini".
   List<DopTask> _tasks = [];
+  /// Antrean aksi DOP yang belum terkirim (offline) — tombol cepat menyesuaikan (dopActionPair).
+  List<DopAction> _dopQueue = [];
   /// Bundel kebun baru (doc 140): kebun yang belum terdaftar, diisi penuh lalu diajukan sekali.
   List<KebunBundle> _bundles = [];
   bool _loading = true;
@@ -396,6 +398,7 @@ class _HomePageState extends State<HomePage> {
       final graw = await widget.store.read('gap:${widget.owner}');
       final u = widget.user;
       final tasks = u == null ? <DopTask>[] : (await DopStore(widget.store, u.id).readTasks()).$1;
+      final dopQueue = u == null ? <DopAction>[] : await DopStore(widget.store, u.id).readQueue();
       // Bundel dibaca terpisah: gagal baca bundel tidak boleh menggagalkan daftar lain.
       var bundles = <KebunBundle>[];
       if (u != null) {
@@ -422,6 +425,7 @@ class _HomePageState extends State<HomePage> {
         _acq = acq;
         _gap = decodeGapDrafts(graw);
         _tasks = tasks;
+        _dopQueue = dopQueue;
         _bundles = bundles;
       });
     } catch (_) {
@@ -675,6 +679,14 @@ class _HomePageState extends State<HomePage> {
         busy: widget.syncing ? 'Memperbarui data & status…' : '',
         _tab == 0 ? _home() : _mapTab ? _mapPage() : _akun(),
       ),
+      floatingActionButton: _tab == 0 && !_mapTab
+          ? FloatingActionButton.extended(
+              key: const Key('fabBuatBaru'),
+              onPressed: _openModulSheet,
+              icon: const Icon(Icons.add),
+              label: const Text('Buat baru'),
+            )
+          : null,
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: KC.border2)),
@@ -777,9 +789,104 @@ class _HomePageState extends State<HomePage> {
     return '';
   }
 
-  /// Baris satu tugas di kartu "Hari ini" — diketuk untuk buka detail + aksi
-  /// (kerjakan / tandai selesai) langsung dari beranda (doc 186).
-  Widget _taskRow(DopTask t, {bool first = false}) {
+  /// Batas baris tugas di beranda (sisanya lewat halaman "Semua tugas").
+  static const _homeTaskCap = 12;
+
+  /// `yyyy-MM-dd` + n hari — grup "Besok"/tanggal berikutnya butuh pembanding tanggal.
+  String _dayPlus(String day, int n) {
+    final d = DateTime.tryParse(day);
+    if (d == null) return day;
+    final x = d.add(Duration(days: n));
+    String p2(int v) => v.toString().padLeft(2, '0');
+    return '${x.year.toString().padLeft(4, '0')}-${p2(x.month)}-${p2(x.day)}';
+  }
+
+  static int _byDay(DopTask a, DopTask b) => a.day.compareTo(b.day);
+
+  /// Pasangan tombol tugas (aturan [dopActionPair]), termasuk antrean offline di HP.
+  ({String w, String wOff, String mOff})? _taskPair(DopTask t) {
+    final u = widget.user;
+    if (u == null) return null;
+    return dopActionPair(t, today: _todayStr(), me: u.id, level: dopLevel(u.roles),
+        queued: _dopQueue.any((a) => a.taskId == t.id), hasWork: true, hasSl: _canSl, hasAcq: _canAcq);
+  }
+
+  /// Tugas pertama (urut tampil) yang aksinya masih bisa dipakai. Di beranda hanya tugas ini yang
+  /// dapat tombol cepat — sama seperti mockup A3; sisanya lewat sheet saat barisnya diketuk.
+  DopTask? _firstWorkable(List<DopTask> shown) {
+    for (final t in shown) {
+      final p = _taskPair(t);
+      if (p != null && (p.wOff.isEmpty || p.mOff.isEmpty)) return t;
+    }
+    return null;
+  }
+
+  Widget _taskGroupHeader(String label, int n, {bool warn = false}) => Padding(
+    padding: const EdgeInsets.fromLTRB(13, 7, 13, 1),
+    child: Row(children: [
+      Text(label.toUpperCase(),
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .6,
+              color: warn ? KC.warn : KC.muted)),
+      const SizedBox(width: 5),
+      Text('· $n',
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700,
+              color: warn ? KC.warn : KC.muted)),
+    ]),
+  );
+
+  /// Tombol cepat di baris tugas teratas beranda: Kerjakan + Tandai selesai.
+  Widget _taskActions(DopTask t) {
+    final pair = _taskPair(t);
+    if (pair == null) return const SizedBox.shrink();
+    final hint = [if (pair.wOff.isNotEmpty) pair.wOff, if (pair.mOff.isNotEmpty) pair.mOff].join(' ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 7),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          FilledButton.icon(
+            key: Key('homeWork_${t.code}'),
+            onPressed: pair.wOff.isEmpty ? () => _quickTask(t, 'work') : null,
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: Text(pair.w == 'update' ? 'Update laporan' : 'Kerjakan'),
+          ),
+          OutlinedButton.icon(
+            key: Key('homeDone_${t.code}'),
+            onPressed: pair.mOff.isEmpty ? () => _quickTask(t, 'done') : null,
+            icon: const Icon(Icons.task_alt_outlined, size: 18),
+            label: const Text('Tandai selesai'),
+          ),
+        ]),
+        if (hint.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 5),
+              child: Text(hint, key: Key('homeHint_${t.code}'),
+                  style: const TextStyle(fontSize: 11.5, color: KC.muted))),
+      ]),
+    );
+  }
+
+  /// Aksi cepat dari baris tugas beranda — satu jalur dengan sheet detail ([dopTaskCommand]):
+  /// `work` = Kerjakan, `done` = Tandai selesai. Tidak ada aturan/jalur tulis kedua.
+  Future<void> _quickTask(DopTask t, String cmd) async {
+    final u = widget.user;
+    if (u == null) return;
+    final b = widget.data;
+    final petaniLabels = {for (final p in b?.petani ?? const <Map<String, dynamic>>[])
+      '${p['id']}': '${p['nama_lengkap'] ?? 'Petani'}'};
+    final kampungLabels = {for (final k in b?.kampung ?? const <Map<String, dynamic>>[])
+      '${k['id']}': '${k['name'] ?? 'Kampung'}'};
+    await dopTaskCommand(context, t, cmd, user: u, store: widget.store, submit: widget.submit, now: widget.now,
+      kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
+      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+      onSl: (t) => _openSl(date: t.day),
+      onAcq: (t) => _openAcq(fresh: true,
+          taskPetaniId: t.targetPetaniId, taskPetani: petaniLabels[t.targetPetaniId] ?? '',
+          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? ''),
+      onChanged: () { if (mounted) _load(); },
+    );
+  }
+
+  /// Baris satu tugas di kartu TASK — diketuk untuk buka detail + aksi (doc 186).
+  Widget _taskRow(DopTask t, {bool first = false, bool actions = false}) {
     final (icon, blue) = switch (t.activityType) {
       'MONEV' => (Icons.agriculture_outlined, true),
       'AKUISISI' => (Icons.pentagon_outlined, false),
@@ -793,7 +900,8 @@ class _HomePageState extends State<HomePage> {
         ? kb
         : (t.catatanTugas.trim().isNotEmpty ? t.catatanTugas.trim() : 'Hari ini');
     final label = dopActLabel[t.activityType] ?? (t.activityType.isEmpty ? 'Tugas' : t.activityType);
-    return InkWell(
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      InkWell(
       key: Key('homeTask_${t.code}'),
       onTap: () => _openTaskSheet(t),
       child: Padding(
@@ -831,22 +939,54 @@ class _HomePageState extends State<HomePage> {
           const Icon(Icons.chevron_right, size: 18, color: KC.muted),
         ]),
       ),
-    );
+      ),
+      if (actions)
+        Padding(padding: const EdgeInsets.fromLTRB(57, 0, 13, 8), child: _taskActions(t)),
+    ]);
   }
 
-  /// Kartu tugas hari ini (dari cache DOP di HP). Kosong = ajakan buka Tugas saya.
+  /// Kartu TASK di beranda: timeline padat (docs 185/187, opsi A3) — daftar penuh dari cache,
+  /// dikelompokkan Terlewat -> Hari ini -> Besok -> tanggal berikutnya -> Selesai (hari ini).
+  /// Tombol Kerjakan / Tandai selesai tampil di tugas pertama yang masih bisa dikerjakan.
   Widget _heroCard() {
     final today = _todayStr();
-    final due = [for (final t in _tasks) if (t.day == today && t.status == 'OPEN') t];
-    final shown = due.take(2).toList();
-    final more = due.length - shown.length;
+    final tomorrow = _dayPlus(today, 1);
+    final open = [for (final t in _tasks) if (t.status == 'OPEN') t];
+    final late = [for (final t in open) if (t.day.compareTo(today) < 0) t]..sort(_byDay);
+    final dueToday = [for (final t in open) if (t.day == today) t];
+    final nextDay = [for (final t in open) if (t.day == tomorrow) t];
+    final later = [for (final t in open) if (t.day.compareTo(tomorrow) > 0) t]..sort(_byDay);
+    final closedToday = [for (final t in _tasks) if (t.status != 'OPEN' && t.day == today) t];
+    final laterKeys = <String>{for (final t in later) t.day}.toList()..sort();
+    final groups = <({String label, bool warn, List<DopTask> items})>[
+      (label: 'Terlewat', warn: true, items: late),
+      (label: 'Hari ini', warn: false, items: dueToday),
+      (label: 'Besok', warn: false, items: nextDay),
+      for (final d in laterKeys) (label: dopFmtDay(d), warn: false, items: [for (final t in later) if (t.day == d) t]),
+      (label: 'Selesai', warn: false, items: closedToday),
+    ];
+    final flat = <({String group, bool head, DopTask task})>[];
+    for (final g in groups) {
+      for (var i = 0; i < g.items.length; i++) {
+        flat.add((group: g.label, head: i == 0, task: g.items[i]));
+      }
+    }
+    final shown = flat.length > _homeTaskCap ? flat.sublist(0, _homeTaskCap) : flat;
+    final rest = flat.length - shown.length;
+    final firstWorkable = _firstWorkable([for (final e in shown) e.task]);
     return _section(
       'TASK',
       Icons.wb_sunny_outlined,
       key: const Key('menuDop'),
-      trailing: Text(
-        due.isEmpty ? '' : '${due.length} tugas',
-        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: KC.green),
+      trailing: Flexible(
+        child: Text(
+          open.isEmpty ? '' : '${open.length} perlu tindakan',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+              color: late.isEmpty ? KC.green : KC.warn),
+        ),
       ),
       children: [
         if (shown.isEmpty)
@@ -884,7 +1024,13 @@ class _HomePageState extends State<HomePage> {
             ),
           )
         else
-          for (var i = 0; i < shown.length; i++) _taskRow(shown[i], first: i == 0),
+          for (var i = 0; i < shown.length; i++) ...[
+            if (shown[i].head)
+              _taskGroupHeader(shown[i].group, [for (final e in shown) if (e.group == shown[i].group) e].length,
+                  warn: shown[i].group == 'Terlewat'),
+            _taskRow(shown[i].task, first: shown[i].head,
+                actions: firstWorkable != null && identical(shown[i].task, firstWorkable)),
+          ],
         InkWell(
           onTap: _openDop,
           child: Container(
@@ -894,7 +1040,7 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Expanded(
                   child: Text(
-                    more > 0 ? 'Lihat semua · $more tugas lain' : 'Semua tugas',
+                    rest > 0 ? 'Filter & semua tugas · $rest lagi' : 'Filter & semua tugas',
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.green),
                   ),
                 ),
@@ -1056,61 +1202,78 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _actions() => _section(
-    'MODUL',
-    Icons.widgets_outlined,
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-        child: Column(children: [
-      Row(children: [
-        _tile(
-          const Key('menuAkuisisi'),
-          Icons.pentagon_outlined,
-          'Akuisisi kebun',
-          'Petani, data, batas',
-          _canAcq,
-          () => _openAcq(fresh: true),
+  /// Sheet "Buat baru" — pintu modul (pengganti kartu MODUL di beranda; doc 188).
+  /// Kunci lama (menuAkuisisi / menuGap / menuMonev / menuSl) tetap dipakai di dalam sheet.
+  Future<void> _openModulSheet() => showKSheet<void>(
+    context,
+    (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Buat baru',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: KC.text)),
+            const SizedBox(height: 3),
+            const Text('Form tetap sama; modul dipindah ke tombol ini supaya beranda lebih ringkas.',
+                style: TextStyle(fontSize: 12, color: KC.muted)),
+            const SizedBox(height: 12),
+            Row(children: [
+              _tile(
+                const Key('menuAkuisisi'),
+                Icons.pentagon_outlined,
+                'Akuisisi kebun',
+                'Petani, data, batas',
+                _canAcq,
+                () => _modulPick(ctx, () => _openAcq(fresh: true)),
+              ),
+              const SizedBox(width: 10),
+              _tile(
+                const Key('menuGap'),
+                Icons.assignment_outlined,
+                'Assessment GAP',
+                widget.data != null && widget.data!.gapPackage == null ? 'Paket GAP belum aktif' : 'Pilih kebun lalu nilai',
+                _canGap,
+                () => _modulPick(ctx, () => _openGap()),
+                blue: true,
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              _tile(
+                const Key('menuMonev'),
+                Icons.agriculture_outlined,
+                'Monev',
+                'GAP, bantuan, panen',
+                widget.user != null,
+                () => _modulPick(ctx, () => _openMonev()),
+                blue: true,
+              ),
+              const SizedBox(width: 10),
+              if (_canSl)
+                _tile(
+                  const Key('menuSl'),
+                  Icons.school_outlined,
+                  'Sekolah Lapang',
+                  'Peserta & nilai',
+                  true,
+                  () => _modulPick(ctx, () => _openSl()),
+                )
+              else
+                const Spacer(),
+            ]),
+          ],
         ),
-        const SizedBox(width: 10),
-        _tile(
-          const Key('menuGap'),
-          Icons.assignment_outlined,
-          'Assessment GAP',
-          widget.data != null && widget.data!.gapPackage == null ? 'Paket GAP belum aktif' : 'Pilih kebun lalu nilai',
-          _canGap,
-          () => _openGap(),
-          blue: true,
-        ),
-      ]),
-      const SizedBox(height: 10),
-      Row(children: [
-        _tile(
-          const Key('menuMonev'),
-          Icons.agriculture_outlined,
-          'Monev',
-          'GAP, bantuan, panen',
-          widget.user != null,
-          _openMonev,
-          blue: true,
-        ),
-        const SizedBox(width: 10),
-        if (_canSl)
-          _tile(
-            const Key('menuSl'),
-            Icons.school_outlined,
-            'Sekolah Lapang',
-            'Peserta & nilai',
-            true,
-            () => _openSl(),
-          )
-        else
-          const Spacer(),
-      ]),
-        ]),
       ),
-    ],
+    ),
   );
+
+  /// Tutup sheet dulu, baru jalankan aksinya (hindari dua route bertumpuk).
+  void _modulPick(BuildContext sheetCtx, VoidCallback go) {
+    Navigator.of(sheetCtx).pop();
+    go();
+  }
 
   Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task, String? kebunId, String? section}) async {
     final u = widget.user;
@@ -1508,7 +1671,7 @@ class _HomePageState extends State<HomePage> {
         if (widget.user != null && widget.data == null && !widget.syncing)
           _alert('Data kerja belum terunduh', 'Ketuk tombol perbarui di kanan atas saat ada sinyal.', bad: false),
         if (widget.offlineMap != null) _mapStatus(widget.offlineMap!),
-        _actions(),
+        // Kartu MODUL dipindah ke FAB "Buat baru" (doc 188) — tombol ada di Scaffold.
         if (_loading)
           const Padding(
             padding: EdgeInsets.all(36),

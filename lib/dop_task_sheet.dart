@@ -51,6 +51,31 @@ Future<void> showDopTaskSheet(
     ),
   );
   if (cmd == null || !host.mounted) return;
+  await dopTaskCommand(host, task, cmd, user: user, store: store, submit: submit, now: now,
+      kebunLabels: kebunLabels, location: location, picker: picker, evidenceStore: evidenceStore,
+      onWork: onWork, onSl: onSl, onAcq: onAcq, onChanged: onChanged);
+}
+
+/// Jalankan satu aksi task **tanpa** membuka sheet detail — dipakai tombol cepat di baris tugas
+/// beranda. Satu jalur dengan [showDopTaskSheet]: `work` -> [dopWorkTask]; `done`/`reason` ->
+/// [showDopActionSheet] + [dopPushAction] (validasi, evidence, dan antrean offline-nya sama).
+Future<void> dopTaskCommand(
+  BuildContext host,
+  DopTask task,
+  String cmd, {
+  required SessionUser user,
+  required DraftStore store,
+  SubmitService? submit,
+  DateTime? now,
+  Map<String, String> kebunLabels = const {},
+  LocationSource? location,
+  EvidencePicker picker = const PlatformEvidencePicker(),
+  EvidenceStore evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'),
+  Future<void> Function(DopTask t, String kebunId)? onWork,
+  Future<void> Function(DopTask t)? onSl,
+  Future<void> Function(DopTask t)? onAcq,
+  VoidCallback? onChanged,
+}) async {
   if (cmd == 'work') {
     await dopWorkTask(host, task, store: store, user: user, kebunLabels: kebunLabels, location: location,
         onWork: onWork, onSl: onSl, onAcq: onAcq);

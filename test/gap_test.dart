@@ -322,6 +322,9 @@ void main() {
   testWidgets('home membuka akuisisi dan GAP', (tester) async {
     await tester.pumpWidget(MaterialApp(home: HomePage(owner: 'fx', store: MemStore())));
     await tester.pumpAndSettle();
+    // Modul pindah ke FAB "Buat baru" (doc 188): buka sheet dulu.
+    await tester.tap(find.byKey(const Key('fabBuatBaru')));
+    await tester.pumpAndSettle();
     expect(find.text('Akuisisi kebun'), findsOneWidget);
     expect(find.text('Assessment GAP'), findsOneWidget);
     expect(find.text('Belum ada pengajuan'), findsOneWidget, reason: 'state kosong');

@@ -46,10 +46,10 @@ void main() {
     await pumpHome(tester, MemStore(), user: me);
     expect(find.text('TASK'), findsOneWidget);
     expect(find.text('Data tugas belum tersimpan'), findsOneWidget);
-    expect(find.text('Semua tugas'), findsOneWidget);
+    expect(find.text('Filter & semua tugas'), findsOneWidget);
   });
 
-  testWidgets('kartu TASK: hitung tugas hari ini dari cache DOP', (tester) async {
+  testWidgets('kartu TASK: timeline padat — grup hari + hitungan perlu tindakan', (tester) async {
     final store = MemStore();
     await DopStore(store, me.id).writeTasks([
       task('t1', 'DOP-001', '2026-11-16'),
@@ -58,14 +58,50 @@ void main() {
       task('t4', 'DOP-004', '2026-11-17'),
     ], '2026-11-16T08:00:00Z');
     await pumpHome(tester, store, user: me);
-    expect(find.text('2 tugas'), findsOneWidget, reason: 'hanya OPEN + hari ini');
+    expect(find.text('3 perlu tindakan'), findsOneWidget, reason: 'OPEN saja (t1,t2,t4)');
+    expect(find.text('HARI INI'), findsOneWidget);
+    expect(find.text('BESOK'), findsOneWidget, reason: 'tugas 17 Nov kini ikut tampil di daftar penuh');
+    expect(find.text('SELESAI'), findsOneWidget, reason: 'yang selesai hari ini tetap memberi umpan balik');
+    expect(find.text('TERLEWAT'), findsNothing);
     expect(find.textContaining('DOP-001'), findsOneWidget);
     expect(find.textContaining('SL-002'), findsOneWidget);
-    expect(find.text('Lihat semua · 0 tugas lain'), findsNothing);
-    expect(find.text('Semua tugas'), findsOneWidget);
+    expect(find.textContaining('DOP-004'), findsOneWidget);
+    expect(find.text('Filter & semua tugas'), findsOneWidget);
   });
 
-  testWidgets('kartu Hari ini: sisa tugas lain disebut di footer', (tester) async {
+  testWidgets('kartu TASK: tugas terlewat naik ke grup paling atas + dihitung', (tester) async {
+    final store = MemStore();
+    await DopStore(store, me.id).writeTasks([
+      task('t1', 'DOP-001', '2026-11-16'),
+      task('t2', 'DOP-900', '2026-11-10'),
+    ], 'at');
+    await pumpHome(tester, store, user: me);
+    expect(find.text('TERLEWAT'), findsOneWidget);
+    expect(find.text('· 1'), findsWidgets, reason: 'hitungan di header grup');
+    expect(find.text('2 perlu tindakan'), findsOneWidget);
+    // Tugas terlewat tampil sebelum grup Hari ini.
+    final terlewat = tester.getTopLeft(find.text('TERLEWAT')).dy;
+    final hariIni = tester.getTopLeft(find.text('HARI INI')).dy;
+    expect(terlewat, lessThan(hariIni));
+  });
+
+  testWidgets('kartu TASK: tombol cepat hanya di tugas pertama yang bisa dikerjakan', (tester) async {
+    final store = MemStore();
+    await DopStore(store, me.id).writeTasks([
+      task('t1', 'DOP-001', '2026-11-16'),
+      task('t2', 'DOP-002', '2026-11-16'),
+    ], 'at');
+    await pumpHome(tester, store, user: me);
+    expect(find.byKey(const Key('homeWork_DOP-001')), findsOneWidget);
+    expect(find.byKey(const Key('homeDone_DOP-001')), findsOneWidget);
+    expect(find.byKey(const Key('homeWork_DOP-002')), findsNothing);
+    // Baris tetap bisa diketuk ke detail (tombol tidak menutupi area baris).
+    await tester.tap(find.byKey(const Key('homeTask_DOP-002')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('homeTaskMeta')), findsOneWidget);
+  });
+
+  testWidgets('kartu TASK: semua baris hari ini tampil (bukan cuma 2)', (tester) async {
     final store = MemStore();
     await DopStore(store, me.id).writeTasks([
       task('t1', 'DOP-001', '2026-11-16'),
@@ -73,13 +109,21 @@ void main() {
       task('t3', 'DOP-003', '2026-11-16'),
     ], 'at');
     await pumpHome(tester, store, user: me);
-    expect(find.text('3 tugas'), findsOneWidget);
-    expect(find.text('Lihat semua · 1 tugas lain'), findsOneWidget);
+    expect(find.text('3 perlu tindakan'), findsOneWidget);
+    expect(find.textContaining('DOP-003'), findsOneWidget);
+    expect(find.text('Filter & semua tugas'), findsOneWidget);
   });
 
-  testWidgets('kartu Hari ini tidak muncul di mode contoh (belum login)', (tester) async {
+  testWidgets('beranda: FAB "Buat baru" jadi pintu modul; TASK tidak muncul di mode contoh', (tester) async {
     await pumpHome(tester, MemStore());
     expect(find.text('Hari ini'), findsNothing);
+    expect(find.text('Akuisisi kebun'), findsNothing, reason: 'kartu MODUL dipindah ke dalam sheet FAB');
+    expect(find.byKey(const Key('fabBuatBaru')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('fabBuatBaru')));
+    await tester.pumpAndSettle();
     expect(find.text('Akuisisi kebun'), findsOneWidget);
+    expect(find.byKey(const Key('menuGap')), findsOneWidget);
+    expect(find.byKey(const Key('menuMonev')), findsOneWidget);
+    expect(find.text('Buat baru'), findsNWidgets(2), reason: 'label FAB + judul sheet');
   });
 }

@@ -557,6 +557,9 @@ void main() {
       tester.view.physicalSize = const Size(1080, 2400);
       addTearDown(tester.view.reset);
       final (s, _) = await login(tester);
+      // Modul pindah ke FAB "Buat baru" (doc 188).
+      await tester.tap(find.byKey(const Key('fabBuatBaru')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('menuGap')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Paket GAP v2 ·'), findsOneWidget);
