@@ -7,6 +7,7 @@ import 'kebun_geo.dart' show geoLabel;
 import 'main.dart' show DraftStore;
 import 'server.dart';
 import 'session.dart';
+import 'subreview.dart';
 
 /// DOP "Tugas saya" (P1b, doc 111). Aturan disalin dari web DOP v12
 /// (`js_blocks/dop/dop_main_v12.js`: dopLevel, dopStatus, dopActions, dopActionHint, dopManualErr,
@@ -355,13 +356,15 @@ Future<({String? err, String note})> dopPushAction(DopAction a, {required DopSto
     await ds.writeTasks([for (final t in ts) t.id == a.taskId ? t.applied(a) : t], at);
     return (
       err: null,
-      // Teks catatan hasil per jenis kiriman (DONE selesai / UPDATE diperbarui / REASON alasan).
-      note: (a.kind == 'DOP_DONE'
+      // Teks catatan hasil per jenis kiriman (DONE selesai / UPDATE diperbarui / REASON alasan),
+      // ditambah keterangan doc 194: aksi DOP langsung diterapkan (tidak perlu ditinjau).
+      note: [(a.kind == 'DOP_DONE'
               ? '${a.taskCode} ditandai selesai'
               : a.kind == 'DOP_UPDATE'
                   ? 'Laporan ${a.taskCode} ditandai untuk diperbarui'
-                  : 'Alasan ${a.taskCode} terkirim') +
-          (a.geo == null ? '' : ' · ${geoLabel(a.geo).text}'),
+                  : 'Alasan ${a.taskCode} terkirim'),
+          if (a.geo != null) geoLabel(a.geo!).text,
+          if (kirimHint(a.kind).isNotEmpty) kirimHint(a.kind)].join(' · '),
     );
   } on ApiException catch (e) {
     await ds.writeQueue([...await ds.readQueue(), a]);

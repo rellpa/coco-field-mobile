@@ -18,6 +18,7 @@ import 'modul_pick_page.dart';
 import 'polygon_editor.dart' show GeolocatorSource, LocationSource;
 import 'server.dart';
 import 'session.dart';
+import 'subreview.dart';
 import 'theme.dart';
 
 /// Layar "Kunjungan kebun" (P1c-1 + P1c-2 + P1d, doc 111): Monev kebun dengan GAP, pengajuan
@@ -328,7 +329,7 @@ class _MonevPageState extends State<MonevPage> {
       d.state = 'SENT';
       d.error = '';
       await _ms.write(_drafts);
-      setState(() => _msg = 'Monev ${d.kebunLabel} terkirim dan diterapkan');
+      setState(() => _msg = 'Monev ${d.kebunLabel} terkirim. ${kirimHint('MONEV')}');
       return null;
     } on ApiException catch (e) {
       d.state = 'QUEUED';

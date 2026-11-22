@@ -3,12 +3,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'bundle_store.dart';
-import 'dop.dart' show DopAction, DopStore, DopTask;
+import 'dop.dart' show DopAction, DopStore, DopTask, dopKindLabel;
 import 'gap.dart' show GapDraft, decodeGapDrafts;
 import 'main.dart' show AcquisitionDraft, DraftStore;
 import 'offline_map.dart';
 import 'server.dart' show NocoApi, SessionUser;
 import 'session.dart' show BootstrapData;
+import 'subreview.dart';
 import 'theme.dart';
 
 /// Layar "Data & unduh" (doc 189 §3): satu tempat untuk melihat apa yang SUDAH
@@ -150,6 +151,16 @@ class _DataPageState extends State<DataPage> {
   int get _menunggu =>
       _queue.length + _acq.length + _gap.length + _bundles.where((b) => b.status == BundleStatus.lokal).length;
 
+  /// Item antrean + kind kirimannya (untuk keterangan "perlu ditinjau / langsung").
+  List<(String kind, String label)> get _antrean => [
+        for (final a in _queue) (a.kind, '${dopKindLabel(a.kind)} · ${a.taskCode}'),
+        for (final d in _acq)
+          ('ACQUISITION', 'Akuisisi · ${d.petani.trim().isEmpty ? 'petani belum dipilih' : d.petani.trim()}'),
+        for (final d in _gap) ('GAP', 'Assessment GAP · ${d.kebunLabel}'),
+        for (final b in _bundles.where((b) => b.status == BundleStatus.lokal))
+          ('BUNDLE', 'Bundel · ${b.petaniNama.isEmpty ? 'petani belum diisi' : b.petaniNama}'),
+      ];
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -249,6 +260,25 @@ class _DataPageState extends State<DataPage> {
 
   // ------------------------------------------------------------- blok 3
 
+  /// Keterangan singkat sebelum kirim (doc 194): menyebut mana yang langsung masuk
+  /// dan mana yang ditinjau tim (SUP-AL) dulu. Satu baris per item antrean.
+  Widget _hintRow(int i, String kind, String label) {
+    final hint = kirimHint(kind);
+    if (hint.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      key: Key('dataHint_$i'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13, color: KC.text)),
+          const SizedBox(height: 1),
+          Text(hint, style: const TextStyle(fontSize: 11.5, color: KC.muted)),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _tugasKiriman() => [
         _row(Icons.task_outlined, 'Tugas di HP', '${_tasks.length}'),
         _row(Icons.cloud_upload_outlined, 'Menunggu kirim', '$_menunggu', const Key('dataQueue')),
@@ -264,6 +294,9 @@ class _DataPageState extends State<DataPage> {
             ),
           ),
         ),
+        // Keterangan singkat per item antrean (doc 194). Ditaruh setelah tombol supaya
+        // tombol "Kirim sekarang" tetap terjangkau tanpa menggeser tata letak lama.
+        for (final (i, e) in _antrean.indexed) _hintRow(i, e.$1, e.$2),
       ];
 
   // ------------------------------------------------------------- blok 4

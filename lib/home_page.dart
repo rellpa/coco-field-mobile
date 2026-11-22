@@ -27,6 +27,7 @@ import 'server.dart';
 import 'session.dart';
 import 'sl.dart' show slCanInput;
 import 'sl_page.dart';
+import 'subreview.dart';
 import 'pengajuan_filter.dart';
 import 'theme.dart';
 
@@ -45,9 +46,29 @@ const _stInfo = <SubSt, (String, PillTone, String)>{
   SubSt.conflict: ('Tertahan · cek ulang', PillTone.warn, 'Reviewer sedang mengecek / mengoreksi'),
   SubSt.approved: ('Disetujui', PillTone.info, 'Sedang dimasukkan ke data utama'),
   SubSt.rej: ('Ditolak', PillTone.bad, 'Ditolak reviewer'),
-  SubSt.ok: ('Diterima', PillTone.ok, 'Sudah masuk data kebun'),
+  SubSt.ok: ('Diterima', PillTone.ok, 'Sudah diterapkan ke data utama'),
   SubSt.blocked: ('Sebagian masuk', PillTone.warn,
     'Sebagian data masuk — sisanya perlu dikirim ulang'),
+};
+
+/// Kata status pengaju per baris pengajuan (doc 194). **Makna [SubSt] tidak berubah** —
+/// hanya kata menunggu/selesai yang menyesuaikan jenis kiriman: yang perlu ditinjau
+/// berbunyi "Menunggu ditinjau"/"Diterapkan", yang langsung "Menunggu diproses"/"Diterapkan".
+(String, PillTone, String) stInfoFor(SubSt st, String kind) {
+  final (label, tone, desc) = _stInfo[st]!;
+  return switch (st) {
+    SubSt.review => (statusMenungguLabel(kind), tone, desc),
+    SubSt.ok => (statusDiterapkanLabel, tone, desc),
+    _ => (label, tone, desc),
+  };
+}
+
+/// Kind kiriman server untuk satu baris pengajuan (baris beranda = jenis yang perlu
+/// ditinjau: akuisisi/GAP/bundel). Dipakai memilih kata status ([stInfoFor]).
+String subKind(HomeItem i) => switch (i.kind) {
+  ItemKind.bundle => 'BUNDLE',
+  ItemKind.gap => 'GAP',
+  ItemKind.akuisisi => 'ACQUISITION',
 };
 
 /// `review_status` server → status pengaju. Nilai tak dikenal = masih diproses.
@@ -595,6 +616,7 @@ class _HomePageState extends State<HomePage> {
         builder: (_) => SubmissionDetailPage(
           item: i,
           now: widget.now,
+          reviewNote: widget.submit?.reviewNoteOf(i.id) ?? '',
           account: widget.user?.username ?? 'mode contoh',
           onContinue: edit
               ? () {
@@ -1514,7 +1536,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _row(HomeItem i, DateTime now, {bool last = false}) {
-    final (label, tone, _) = _stInfo[i.st]!;
+    final (label, tone, _) = stInfoFor(i.st, subKind(i));
     return InkWell(
       key: Key('item-${i.id}'),
       onTap: () => _openItem(i),
@@ -2280,6 +2302,7 @@ class SubmissionDetailPage extends StatelessWidget {
     this.onContinue,
     this.onView,
     this.now,
+    this.reviewNote = '',
   });
   final HomeItem item;
   final String account;
@@ -2287,10 +2310,13 @@ class SubmissionDetailPage extends StatelessWidget {
   final VoidCallback? onView;
   final DateTime? now;
 
+  /// Alasan/keterangan reviewer (`review_note`) — ditampilkan saat kiriman ditolak.
+  final String reviewNote;
+
   @override
   Widget build(BuildContext context) {
     final i = item;
-    final (label, tone, desc) = _stInfo[i.st]!;
+    final (label, tone, desc) = stInfoFor(i.st, subKind(i));
     final lvl = switch (i.st) {
       SubSt.draft => 0,
       SubSt.fail => 1,
@@ -2304,7 +2330,7 @@ class SubmissionDetailPage extends StatelessWidget {
       i.st == SubSt.rej
           ? 'Ditolak'
           : i.st == SubSt.ok
-          ? 'Diterima'
+          ? statusDiterapkanLabel
           : 'Selesai',
     ];
     Color? dot(int j) {
@@ -2339,7 +2365,9 @@ class SubmissionDetailPage extends StatelessWidget {
       ),
       SubSt.rej => (
         'Ditolak',
-        'Alasan penolakan bisa ditanyakan ke reviewer. Kalau perlu kunjungan ulang, buat pengajuan baru.',
+        reviewNote.isNotEmpty
+            ? reviewNote
+            : 'Alasan penolakan bisa ditanyakan ke reviewer. Kalau perlu kunjungan ulang, buat pengajuan baru.',
         true,
       ),
       _ => null,

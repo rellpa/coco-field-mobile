@@ -12,6 +12,7 @@ import 'main.dart' show DraftStore;
 import 'server.dart';
 import 'session.dart';
 import 'sl.dart';
+import 'subreview.dart';
 import 'theme.dart';
 
 class SlPage extends StatefulWidget {
@@ -187,7 +188,7 @@ class SlPageState extends State<SlPage> {
       d.error = '';
       await _ms.write(_drafts);
       if (mounted) {
-        setState(() { _d = null; _msg = 'Sekolah Lapang terkirim (${d.parts.length} peserta).'; _busy = false; });
+        setState(() { _d = null; _msg = 'Sekolah Lapang terkirim (${d.parts.length} peserta). ${kirimHint('SL')}'; _busy = false; });
       }
     } on ApiOffline {
       d.state = 'QUEUED';

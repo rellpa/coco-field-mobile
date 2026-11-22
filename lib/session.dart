@@ -359,9 +359,13 @@ class SubmitService {
       if (r is Map && r['s'] is Map) {
         _review = {for (final e in (r['s'] as Map).entries) if (e.value is String) '${e.key}': e.value as String};
         _reviewAt = '${r['at'] ?? ''}';
+        _reviewNote = r['n'] is Map
+            ? {for (final e in (r['n'] as Map).entries) if (e.value is String) '${e.key}': e.value as String}
+            : <String, String>{};
       }
     } on FormatException {
       _review = {};
+      _reviewNote = {};
     }
     try {
       final u = jsonDecode(await store.read(_upKey) ?? '{}');
@@ -398,23 +402,32 @@ class SubmitService {
 
   /// `review_status` terakhir dari server per pengajuan terkirim (view own).
   Map<String, String> _review = {};
+  /// `review_note` terakhir dari server (alasan ditolak/dikoreksi reviewer).
+  Map<String, String> _reviewNote = {};
   String _reviewAt = '';
   String get _reviewKey => 'review:$userId';
   String reviewOf(String id) => _review[id] ?? 'PENDING_REVIEW';
+
+  /// Alasan/keterangan reviewer untuk kiriman ini (kosong bila belum ada).
+  String reviewNoteOf(String id) => _reviewNote[id] ?? '';
   String get reviewCheckedAt => _reviewAt;
 
-  /// Ambil status review pengajuan milik sendiri. Gagal jaringan dibiarkan
+  /// Ambil status + alasan review pengajuan milik sendiri. Gagal jaringan dibiarkan
   /// (status lama tetap dipakai); token habis memicu [onUnauthorized].
   Future<void> refreshReview() async {
     final ids = [for (final e in _entries.values) if (e.sent) e.id];
     if (ids.isEmpty) return;
     final next = Map.of(_review);
+    final nextNote = Map.of(_reviewNote);
     try {
       for (var i = 0; i < ids.length; i += 100) {
         final (rows, _) = await api.list('mobile_submission', filter: {'id': {r'$in': ids.sublist(i, (i + 100).clamp(0, ids.length))}},
-            fields: ['id', 'review_status'], pageSize: 100);
+            fields: ['id', 'review_status', 'review_note'], pageSize: 100);
         for (final r in rows) {
-          if (r['id'] is String && r['review_status'] is String) next[r['id'] as String] = r['review_status'] as String;
+          final id = r['id'];
+          if (id is! String) continue;
+          if (r['review_status'] is String) next[id] = r['review_status'] as String;
+          nextNote[id] = '${r['review_note'] ?? ''}';
         }
       }
     } on ApiUnauthorized {
@@ -422,8 +435,9 @@ class SubmitService {
       rethrow;
     }
     _review = next;
+    _reviewNote = nextNote;
     _reviewAt = DateTime.now().toIso8601String();
-    await store.write(_reviewKey, jsonEncode({'at': _reviewAt, 's': _review}));
+    await store.write(_reviewKey, jsonEncode({'at': _reviewAt, 's': _review, 'n': _reviewNote}));
   }
   bool isSent(String id) => _entries[id]?.sent ?? false;
   int get sentCount => _entries.values.where((e) => e.sent).length;

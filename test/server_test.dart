@@ -595,8 +595,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      // Beranda: item GAP status default "Menunggu review".
-      expect(find.text('Menunggu review'), findsOneWidget);
+      // Beranda: item GAP (perlu ditinjau) status default "Menunggu ditinjau" (doc 194).
+      expect(find.text('Menunggu ditinjau'), findsOneWidget);
       // Reviewer menolak di server → perbarui → "Ditolak" + perlu tindakan.
       s.submissions.single['review_status'] = 'REJECTED';
       await tester.tap(find.byKey(const Key('syncData')));

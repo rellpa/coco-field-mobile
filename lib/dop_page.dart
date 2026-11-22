@@ -13,6 +13,7 @@ import 'kebun_pick.dart';
 import 'polygon_editor.dart' show LocationSource;
 import 'server.dart';
 import 'session.dart';
+import 'subreview.dart';
 import 'theme.dart';
 
 /// Layar "Tugas saya" (P1b, doc 111): daftar task DOP milik sendiri, tandai
@@ -355,6 +356,13 @@ class _DopPageState extends State<DopPage> {
                 const SizedBox(width: 8),
                 _queued(t) ? const Pill('Menunggu kirim', tone: PillTone.warn) : Pill(label, tone: _tone(tone)),
               ]),
+              // Penanda kecil (doc 194): tugas yang hasilnya perlu ditinjau tim dulu.
+              // Tugas aktivitas lain hanya menghasilkan aksi DOP yang langsung diterapkan.
+              if (perluReview(dopActivityKind(t.activityType))) Padding(
+                  padding: const EdgeInsets.only(top: 5, left: 38),
+                  child: Text(perluDitinjauLabel,
+                      key: Key('dopReview_${t.code}'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: KC.warn))),
               if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5, left: 38),
                   child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, color: KC.text2))),
