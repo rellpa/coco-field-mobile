@@ -140,7 +140,7 @@ void main() {
     await _pumpData(tester, store, user: me);
 
     expect(find.byKey(const Key('dataMapArea_0')), findsOneWidget);
-    expect(find.textContaining('120 ubin'), findsOneWidget);
+    expect(find.textContaining('120 tile'), findsOneWidget);
 
     // Batal: dialog tertutup, wilayah tetap ada.
     await tester.ensureVisible(find.byKey(const Key('dataMapDelete_0')));

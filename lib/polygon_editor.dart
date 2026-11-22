@@ -301,21 +301,21 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
       _accuracy.where((a) => a != null && a > gpsWarnAccuracyM).length;
 
   /// Simpan peta satelit area yang tampil (zoom sekarang s.d. 17) untuk
-  /// dipakai tanpa sinyal. Hanya Esri; maks [maxSavedTiles] potongan.
+  /// dipakai tanpa sinyal. Hanya Esri; maks [maxSavedTiles] tile.
   Future<void> _saveArea() async {
     final b = _map.camera.visibleBounds;
     final from = _map.camera.zoom.floor().clamp(10, esriMaxZoom);
     final tiles = tilesForArea(south: b.south, west: b.west, north: b.north, east: b.east, fromZoom: from);
     void say(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
     if (tiles.length > maxSavedTiles) {
-      say('Area terlalu luas (${tiles.length} potongan, maks $maxSavedTiles). Perbesar peta ke area kebun lalu coba lagi.');
+      say('Area terlalu luas (${tiles.length} tile, maks $maxSavedTiles). Perbesar peta ke area kebun lalu coba lagi.');
       return;
     }
     final mb = (tiles.length * 25 / 1024).toStringAsFixed(1);
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Simpan peta area ini?'),
       content: Text('Peta satelit area yang tampil (zoom $from–$esriMaxZoom) disimpan di HP supaya tetap tampil '
-          'tanpa sinyal. ${tiles.length} potongan, sekitar $mb MB. Perlu sinyal saat menyimpan.'),
+          'tanpa sinyal. ${tiles.length} tile, sekitar $mb MB. Perlu sinyal saat menyimpan.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
         FilledButton(key: const Key('saveMapGo'), onPressed: () => Navigator.pop(c, true), child: const Text('Simpan')),
@@ -343,7 +343,7 @@ class _PolygonEditorViewState extends State<PolygonEditorView> {
       msg = cancel ? 'Penyimpanan peta dibatalkan.'
           : failed == 0 ? 'Peta area ini tersimpan. Bisa dibuka tanpa sinyal.'
           : failed == tiles.length ? 'Gagal menyimpan peta. Cek sinyal lalu coba lagi.'
-          : 'Peta tersimpan sebagian ($failed potongan gagal). Coba simpan lagi saat sinyal bagus.';
+          : 'Peta tersimpan sebagian ($failed tile gagal). Coba simpan lagi saat sinyal bagus.';
     } on StateError catch (e) {
       msg = e.message;
       gagalSimpan = true;

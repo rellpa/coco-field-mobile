@@ -5,7 +5,7 @@
 // - petani kampung user: + zoom 18 (detail tertinggi Esri);
 // - boundary semua kebun (+100 m): zoom 13–18.
 // Pengguna melihat ukurannya dulu dan memilih Unduh / Nanti. Sinkron
-// berikutnya hanya menawarkan potongan yang belum ada (petani baru / sisa unduhan
+// berikutnya hanya menawarkan tile yang belum ada (petani baru / sisa unduhan
 // yang terhenti).
 import 'dart:convert';
 import 'dart:math' as math;
@@ -24,7 +24,7 @@ const prefetchPetaniZoom = 17;
 /// Margin di sekeliling boundary kebun.
 const prefetchKebunMarginM = 100.0;
 
-/// Rata-rata ukuran satu potongan Esri di area kerja (diukur 2026-11-04: ±12 KB).
+/// Rata-rata ukuran satu tile Esri di area kerja (diukur 2026-11-04: ±12 KB).
 const avgTileKb = 12.0;
 
 String fmtTileSize(int tiles) {
@@ -87,7 +87,7 @@ Iterable<(double, double)> petaniPoints(List<Map<String, dynamic>> petani) sync*
 
 typedef TileSaver = Future<bool> Function(TileXYZ tile);
 
-/// Status & proses unduh peta latar belakang. Daftar potongan yang sudah
+/// Status & proses unduh peta latar belakang. Daftar tile yang sudah
 /// tersimpan dicatat di [DraftStore] (`maptiles:<user>`).
 class OfflineMapController extends ChangeNotifier {
   OfflineMapController({required this.store, required this.userId, required this.saver});
@@ -173,8 +173,8 @@ class OfflineMapController extends ChangeNotifier {
       lastResult = _stop
           ? 'Unduh peta dihentikan ($done/$total). Sisanya ditawarkan lagi saat perbarui data.'
           : failed == 0
-          ? 'Peta offline tersimpan ($done potongan).'
-          : 'Peta tersimpan sebagian, $failed potongan gagal. Ditawarkan lagi saat perbarui data.';
+          ? 'Peta offline tersimpan ($done tile).'
+          : 'Peta tersimpan sebagian, $failed tile gagal. Ditawarkan lagi saat perbarui data.';
       notifyListeners();
     }
   }
@@ -192,10 +192,10 @@ class OfflineMapController extends ChangeNotifier {
 // ---------------------------------------------------------------------------
 // Daftar wilayah peta tersimpan (doc 189 §3 blok 4 — checklist "Data & unduh").
 //
-// `maptiles:<uid>` hanya mencatat potongan ubin yang sudah ada DAN tidak
+// `maptiles:<uid>` hanya mencatat tile yang sudah ada DAN tidak
 // menyimpan nama wilayah, jadi layar checklist tidak bisa menampilkan baris per
 // wilayah darinya. Karena itu wilayah dicatat terpisah di `mapareas:<uid>`
-// (id + nama + jumlah ubin). Modul peta adalah satu-satunya pemilik catatan ini
+// (id + nama + jumlah tile). Modul peta adalah satu-satunya pemilik catatan ini
 // supaya layar tidak menulis kunci penyimpanan sendiri.
 // ---------------------------------------------------------------------------
 
@@ -205,7 +205,7 @@ class SavedMapArea {
   final String id;
   final String name;
 
-  /// Jumlah ubin (potongan peta) yang tersimpan untuk wilayah ini.
+  /// Jumlah tile peta yang tersimpan untuk wilayah ini.
   final int tiles;
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'tiles': tiles};
@@ -257,7 +257,7 @@ Future<bool> deleteSavedMapArea(DraftStore store, int userId, String areaId) asy
   return true;
 }
 
-/// Jumlah ubin peta yang sudah tersimpan di HP (`maptiles:<uid>` — kunci yang sama dengan
+/// Jumlah tile peta yang sudah tersimpan di HP (`maptiles:<uid>` — kunci yang sama dengan
 /// [OfflineMapController]). Dipakai layar "Data & unduh" supaya peta yang tersimpan sebelum
 /// catatan per wilayah ada tetap terlihat. Catatan rusak/kosong = 0.
 Future<int> readSavedTileCount(DraftStore store, int userId) async {

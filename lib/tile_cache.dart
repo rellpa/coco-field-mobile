@@ -1,7 +1,7 @@
 // Simpan peta satelit area tertentu untuk dipakai tanpa sinyal (owner 2026-11-04).
 //
 // - Hanya Esri World Imagery (OSM melarang unduh massal). Maks [maxSavedTiles]
-//   potongan per simpan; area terlalu luas → pengguna diminta perbesar peta.
+//   tile per simpan; area terlalu luas → pengguna diminta perbesar peta.
 // - Android: tile disimpan ke cache bawaan flutter_map (BuiltInMapCachingProvider)
 //   dengan masa segar panjang, jadi tile lama tetap dipakai saat offline.
 // - Web/PWA: unduh lewat service worker (penanda ?coco_save=1) ke cache
@@ -69,7 +69,7 @@ TileLayer esriTileLayer() => TileLayer(
 String esriUrlFor(TileXYZ t) =>
     esriTileUrl.replaceFirst('{z}', '${t.z}').replaceFirst('{y}', '${t.y}').replaceFirst('{x}', '${t.x}');
 
-/// Simpan satu potongan Esri (untuk unduh peta otomatis saat sinkron).
+/// Simpan satu tile Esri (untuk unduh peta otomatis saat sinkron).
 Future<bool> saveEsriTile(TileXYZ t) => impl.saveTile(esriUrlFor(t), mapCache);
 
 /// Penyimpanan peta offline siap (web: service worker aktif; APK: cache didukung).

@@ -60,6 +60,15 @@ Future<void> ketuk(WidgetTester t, String k) async {
   await t.tap(find.byKey(Key(k)));
 }
 
+/// Gulir sampai blok PETA OFFLINE terbangun (ListView membangun bertahap).
+Future<void> kePeta(WidgetTester t) async {
+  for (var i = 0; i < 6; i++) {
+    if (find.byKey(const Key('dataMapPaket_0')).evaluate().isNotEmpty) return;
+    await t.drag(find.byKey(const Key('dataList')), const Offset(0, -300));
+    await t.pumpAndSettle();
+  }
+}
+
 String? teks(WidgetTester t, String k) {
   final f = find.byKey(Key(k));
   if (f.evaluate().isEmpty) return null;
@@ -76,6 +85,7 @@ void main() {
       return true;
     });
     await pump(t, st, ctl);
+    await kePeta(t);
 
     expect(find.text('Semua area tercover'), findsOneWidget);
     expect(find.text('Kampung Satu'), findsOneWidget);
@@ -83,7 +93,7 @@ void main() {
     expect(find.textContaining('sudah tersimpan'), findsNothing, reason: 'belum ada yang diunduh');
 
     final info = teks(t, 'dataSelInfo') ?? '';
-    expect(info, contains('ubin'));
+    expect(info, contains('tile'));
     expect(info, contains('Terpilih 1 paket'), reason: 'kampung pengguna terpilih otomatis');
     expect(vOf(t, 'dataMapPaketSize_0'), isNotEmpty);
     expect(dipanggil, 0, reason: 'belum ada unduhan sebelum ditekan');
@@ -93,6 +103,7 @@ void main() {
     final st = MemStore();
     final ctl = OfflineMapController(store: st, userId: me.id, saver: (tile) async => true);
     await pump(t, st, ctl);
+    await kePeta(t);
 
     await ketuk(t, 'dataSelAll');
     await t.pumpAndSettle();
@@ -104,7 +115,7 @@ void main() {
     expect(t.widget<FilledButton>(find.byKey(const Key('dataUnduhPick'))).onPressed, isNull);
   });
 
-  testWidgets('unduh terpilih -> ubin tersimpan & status paket jadi sudah tersimpan', (t) async {
+  testWidgets('unduh terpilih -> tile tersimpan & status paket jadi sudah tersimpan', (t) async {
     final st = MemStore();
     final ubin = <String>{};
     final ctl = OfflineMapController(store: st, userId: me.id, saver: (tile) async {
@@ -112,6 +123,7 @@ void main() {
       return true;
     });
     await pump(t, st, ctl);
+    await kePeta(t);
 
     await ketuk(t, 'dataSelAll');
     await t.pumpAndSettle();
@@ -121,7 +133,7 @@ void main() {
     expect(ubin.isNotEmpty, isTrue);
     expect(ctl.savedCount, ubin.length);
     expect(vOf(t, 'dataMapPaketSize_0'), 'sudah tersimpan');
-    expect(teks(t, 'dataSelInfo') ?? '', contains('0 ubin'), reason: 'sisa unduhan habis');
+    expect(teks(t, 'dataSelInfo') ?? '', contains('0 tile'), reason: 'sisa unduhan habis');
   });
 }
 

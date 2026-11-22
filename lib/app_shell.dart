@@ -60,7 +60,7 @@ class AppShell extends StatefulWidget {
   final Future<bool> Function(String code)? onUnlockDemo;
   /// Kembali ke produksi dari strip demo.
   final Future<void> Function()? onExitDemo;
-  /// Penyimpan potongan peta untuk peta offline saat sinkron. Null = fitur mati (tes).
+  /// Penyimpan tile peta untuk peta offline saat sinkron. Null = fitur mati (tes).
   final TileSaver? mapSaver;
   final bool Function()? mapReady;
   /// Cek rilis APK baru (GitHub Releases). null = tidak dicek (web/test).
@@ -203,7 +203,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   /// Tawarkan unduh peta offline (Esri) di sekitar titik petani: tampilkan
-  /// ukuran dulu supaya pengguna bisa memilih unduh lewat Wi-Fi. Hanya potongan
+  /// ukuran dulu supaya pengguna bisa memilih unduh lewat Wi-Fi. Hanya tile
   /// yang belum tersimpan yang ditawarkan.
   Future<void> _offerMaps(BootstrapData b) async {
     final maps = _maps;
@@ -230,7 +230,7 @@ class _AppShellState extends State<AppShell> {
           child: Row(children: [
             const Icon(Icons.sd_storage_outlined, size: 20, color: KC.green),
             const SizedBox(width: 10),
-            Expanded(child: Text('Ukuran unduhan ${fmtTileSize(missing.length)} (${missing.length} potongan)',
+            Expanded(child: Text('Ukuran unduhan ${fmtTileSize(missing.length)} (${missing.length} tile)',
                 key: const Key('mapOfferSize'), style: const TextStyle(fontWeight: FontWeight.w700, color: KC.text))),
           ]),
         ),

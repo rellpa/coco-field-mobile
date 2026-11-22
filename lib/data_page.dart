@@ -20,7 +20,18 @@ import 'theme.dart';
 /// Tidak menambah request baru — semua angka dibaca dari data yang sudah ada di
 /// HP (BootstrapData + store lokal yang sama dengan beranda).
 
-/// Perkiraan ukuran satu ubin peta di HP dalam MB (doc 189 §3 blok 4). Angka
+/// 99840 -> "99.840" (pemisah ribuan gaya Indonesia untuk jumlah tile).
+String _ribu(int n) {
+  final s = '$n';
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write('.');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+/// Perkiraan ukuran satu tile peta di HP dalam MB (doc 189 §3 blok 4). Angka
 /// kasar; hanya untuk memberi gambaran besar/kecil, bukan ukuran pasti.
 const _mbPerTile = 0.012;
 
@@ -87,6 +98,8 @@ class _DataPageState extends State<DataPage> {
   /// Pilihan unduhan peta (blok 4, doc 189): paket "semua area" + satu baris per kampung.
   List<_Paket> _paket = [];
   final Set<String> _pilih = {};
+  final TextEditingController _cariCtl = TextEditingController();
+  String _cari = '';
   bool _loading = true;
 
   @override
@@ -189,6 +202,12 @@ class _DataPageState extends State<DataPage> {
           onPressed: () => Navigator.maybePop(context),
         ),
       ),
+      bottomNavigationBar: (_loading || _paket.isEmpty || widget.offlineMap == null)
+          ? null
+          : Material(
+              color: KC.bg,
+              child: SafeArea(top: false, child: _petaFooter(widget.offlineMap!)),
+            ),
       body: Column(
         children: [
           ApiNetBanner(api: widget.api),
@@ -340,22 +359,45 @@ class _DataPageState extends State<DataPage> {
             style: TextStyle(fontSize: 12.5, color: KC.muted)),
       ));
     } else {
-      for (var i = 0; i < _paket.length; i++) {
-        kids.add(_paketRow(i, _paket[i]));
+      kids.add(_petaSemua(_paket.first));
+      if (_paket.length > 1) {
+        var n = 0;
+        final baris = <Widget>[];
+        for (var i = 1; i < _paket.length; i++) {
+          if (!_cocokCari(_paket[i])) continue;
+          n++;
+          baris.add(_paketRow(i, _paket[i]));
+        }
+        kids.add(const Divider(height: 1, color: KC.border2));
+        kids.add(_petaLabelKampung(n, _paket.length - 1));
+        if (_paket.length > 6) kids.add(_petaCari());
+        kids.add(_petaPilih());
+        kids.addAll(baris);
+        if (n == 0) {
+          kids.add(const Padding(
+            padding: EdgeInsets.fromLTRB(16, 6, 16, 10),
+            child: Text('Tidak ada kampung yang cocok.', key: Key('dataPaketKosong'),
+                style: TextStyle(fontSize: 12.5, color: KC.muted)),
+          ));
+        }
       }
-      kids.add(_petaPilih());
-      kids.add(_petaFooter(ctl));
     }
     return _card(kids);
   }
 
   /// Wilayah yang sudah tersimpan di HP (perilaku lama dipertahankan, termasuk peta yang
   /// disimpan sebelum catatan per wilayah ada).
+  @override
+  void dispose() {
+    _cariCtl.dispose();
+    super.dispose();
+  }
+
   Widget _petaTersimpan() {
     if (_areas.isEmpty) {
       if (_savedTiles > 0) {
         return _row(Icons.map_outlined, 'Peta tersimpan',
-            '$_savedTiles ubin · ${fmtTileSize(_savedTiles)}', const Key('dataMapTiles'));
+            '${_ribu(_savedTiles)} tile · ${fmtTileSize(_savedTiles)}', const Key('dataMapTiles'));
       }
       return const Padding(
         padding: EdgeInsets.all(16),
@@ -388,6 +430,78 @@ class _DataPageState extends State<DataPage> {
         ]),
       );
 
+  /// Paket "semua area tercover" disorot terpisah supaya jelas ini pilihan paling besar.
+  Widget _petaSemua(_Paket p) {
+    final on = _pilih.contains(p.id);
+    final besar = p.tile > 2000; // ± >25 MB: sarankan unduh lewat Wi-Fi
+    void ubah(bool v) => setState(() => v ? _pilih.add(p.id) : _pilih.remove(p.id));
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      decoration: BoxDecoration(
+        color: KC.greenSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: on ? KC.green : KC.border2, width: on ? 1.4 : 1),
+      ),
+      child: InkWell(
+        key: const Key('dataMapPaket_0'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => ubah(!on),
+        child: Row(children: [
+          Checkbox(key: const Key('dataMapPick_0'), value: on, onChanged: (v) => ubah(v == true)),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Semua area tercover',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: KC.greenDark)),
+                Text(p.ringkas, key: const Key('dataMapPaketSize_0'), maxLines: 2,
+                    style: const TextStyle(fontSize: 11.5, color: KC.text2)),
+                if (besar)
+                  const Text('paling besar — sebaiknya lewat Wi-Fi',
+                      style: TextStyle(fontSize: 11, color: KC.warn)),
+              ]),
+            ),
+          ),
+          if (p.tile > 0)
+            IconButton(
+              key: const Key('dataMapGo_0'),
+              tooltip: 'Unduh semua area',
+              icon: const Icon(Icons.download_outlined, size: 20),
+              color: KC.green,
+              onPressed: () => _unduh([p]),
+            )
+          else
+            const Padding(padding: EdgeInsets.only(right: 16),
+                child: Icon(Icons.check_circle, size: 18, color: KC.green)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _petaLabelKampung(int n, int total) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+        child: Text('PER KAMPUNG · $n${n == total ? '' : ' dari $total'}',
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: KC.muted)),
+      );
+
+  Widget _petaCari() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+        child: TextField(
+          key: const Key('dataPaketCari'),
+          controller: _cariCtl,
+          style: const TextStyle(fontSize: 13.5),
+          decoration: const InputDecoration(
+            isDense: true,
+            hintText: 'Cari kampung…',
+            prefixIcon: Icon(Icons.search, size: 18),
+            contentPadding: EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+          ),
+          onChanged: (v) => setState(() => _cari = v.trim().toLowerCase()),
+        ),
+      );
+
+  bool _cocokCari(_Paket p) => _cari.isEmpty || p.nama.toLowerCase().contains(_cari);
+
   Widget _paketRow(int i, _Paket p) {
     final on = _pilih.contains(p.id);
     void ubah(bool v) => setState(() => v ? _pilih.add(p.id) : _pilih.remove(p.id));
@@ -395,19 +509,19 @@ class _DataPageState extends State<DataPage> {
       key: Key('dataMapPaket_$i'),
       onTap: () => ubah(!on),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 0, 6, 0),
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
         child: Row(children: [
           Checkbox(key: Key('dataMapPick_$i'), value: on, onChanged: (v) => ubah(v == true)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(p.nama, style: const TextStyle(fontSize: 14, color: KC.text)),
-              Text(p.meta, key: Key('dataMapMeta_$i'), style: const TextStyle(fontSize: 11.5, color: KC.muted)),
-              Text(p.ukuran, key: Key('dataMapPaketSize_$i'),
+              Text(p.nama, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5, color: KC.text)),
+              Text(p.ringkas, key: Key('dataMapPaketSize_$i'), maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600,
-                      color: p.ubin == 0 ? KC.muted : KC.green)),
+                      color: p.tile == 0 ? KC.green : KC.muted)),
             ]),
           ),
-          if (p.ubin > 0)
+          if (p.tile > 0)
             IconButton(
               key: Key('dataMapGo_$i'),
               tooltip: 'Unduh wilayah ini',
@@ -416,7 +530,8 @@ class _DataPageState extends State<DataPage> {
               onPressed: widget.offlineMap == null ? null : () => _unduh([p]),
             )
           else
-            const SizedBox(width: 8),
+            const Padding(padding: EdgeInsets.only(right: 16),
+                child: Icon(Icons.check_circle, size: 18, color: KC.green)),
         ]),
       ),
     );
@@ -443,8 +558,8 @@ class _DataPageState extends State<DataPage> {
         listenable: ctl,
         builder: (_, _) {
           final sel = [for (final p in _paket) if (_pilih.contains(p.id)) p];
-          final ubin = sel.fold<int>(0, (a, p) => a + p.ubin);
-          return Column(children: [
+          final jml = sel.fold<int>(0, (a, p) => a + p.tile);
+          return Column(mainAxisSize: MainAxisSize.min, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
               child: Row(children: [
@@ -454,7 +569,7 @@ class _DataPageState extends State<DataPage> {
                   child: Text(
                     sel.isEmpty
                         ? 'Belum ada yang dipilih'
-                        : 'Terpilih ${sel.length} paket · $ubin ubin · ${fmtTileSize(ubin)}',
+                        : 'Terpilih ${sel.length} paket · ${_ribu(jml)} tile · ${fmtTileSize(jml)}',
                     key: const Key('dataSelInfo'),
                     style: const TextStyle(fontSize: 12.5, color: KC.text),
                   ),
@@ -535,7 +650,7 @@ class _DataPageState extends State<DataPage> {
     }
   }
 
-  /// Hitung ulang sisa (ubin yang belum tersimpan) tiap paket.
+  /// Hitung ulang sisa (tile yang belum tersimpan) tiap paket.
   Future<List<_Paket>> _dgnSisa(List<_Paket> paket) async {
     final ctl = widget.offlineMap;
     if (ctl == null || paket.isEmpty) return paket;
@@ -571,7 +686,7 @@ class _DataPageState extends State<DataPage> {
   }
 
   Widget _areaRow(int i, SavedMapArea a) {
-    // perkiraan — 0.012 MB/ubin hanya gambaran kasar ukuran peta wilayah ini.
+    // perkiraan — 0.012 MB/tile hanya gambaran kasar ukuran peta wilayah ini.
     final mb = a.tiles * _mbPerTile;
     return Container(
       key: Key('dataMapArea_$i'),
@@ -587,7 +702,7 @@ class _DataPageState extends State<DataPage> {
               children: [
                 Text(a.name, style: const TextStyle(fontSize: 14, color: KC.text)),
                 Text(
-                  '${a.tiles} ubin · perkiraan ${mb.toStringAsFixed(1)} MB',
+                  '${_ribu(a.tiles)} tile · perkiraan ${mb.toStringAsFixed(1)} MB',
                   key: Key('dataMapSize_$i'),
                   style: const TextStyle(fontSize: 12, color: KC.muted),
                 ),
@@ -613,7 +728,7 @@ class _DataPageState extends State<DataPage> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Hapus peta wilayah ini?'),
-        content: Text('Peta offline "${a.name}" (${a.tiles} ubin) akan dihapus dari HP.'),
+        content: Text('Peta offline "${a.name}" (${_ribu(a.tiles)} tile) akan dihapus dari HP.'),
         actions: [
           TextButton(
             key: const Key('dataMapDeleteCancel'),
@@ -682,7 +797,7 @@ class _Paket {
   final String id, nama;
   final int petani, kebun;
 
-  /// Semua ubin paket ini (rencana `offlinePlan`), belum dikurangi yang sudah tersimpan.
+  /// Semua tile paket ini (rencana `offlinePlan`), belum dikurangi yang sudah tersimpan.
   final List<TileXYZ> tiles;
 
   /// Ubin yang BELUM tersimpan; -1 = belum dihitung (dianggap seluruhnya belum).
@@ -691,7 +806,16 @@ class _Paket {
   _Paket dgnUbin(int n) =>
       _Paket(id: id, nama: nama, petani: petani, kebun: kebun, tiles: tiles, sisa: n);
 
-  int get ubin => sisa < 0 ? tiles.length : sisa;
+  int get tile => sisa < 0 ? tiles.length : sisa;
   String get meta => '$petani titik petani · $kebun kebun';
-  String get ukuran => ubin == 0 ? 'sudah tersimpan' : '${fmtTileSize(ubin)} · $ubin ubin';
+  String get ukuran => tile == 0 ? 'sudah tersimpan' : '${fmtTileSize(tile)} · ${_ribu(tile)} tile';
+
+  /// Satu baris ringkas untuk daftar: ukuran + jumlah titik (yang tersedia).
+  String get ringkas {
+    if (tile == 0) return 'sudah tersimpan';
+    final b = <String>[ukuran];
+    if (petani > 0) b.add('$petani petani');
+    if (kebun > 0) b.add('$kebun kebun');
+    return b.join(' · ');
+  }
 }
