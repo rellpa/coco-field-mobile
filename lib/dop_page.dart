@@ -124,7 +124,7 @@ class _DopPageState extends State<DopPage> {
       if (err == null) {
         _apply(a);
       } else {
-        _rejected[a.taskId] = '${a.kind == 'DOP_DONE' ? 'Tandai selesai' : 'Alasan'} ditolak: $err';
+        _rejected[a.taskId] = '${dopKindLabel(a.kind)} ditolak: $err';
       }
     }
   }
@@ -405,7 +405,23 @@ class _DopPageState extends State<DopPage> {
   /// Kerjakan: Akuisisi → form akuisisi (petani/kampung target task terisi), SL → catatan SL,
   /// Monev → Kunjungan kebun (satu kebun langsung, lebih dari satu pilih dulu — web: onPick).
   /// Routing-nya di [dopWorkTask] supaya sama dengan detail task di beranda.
+  ///
+  /// Tombol "Update laporan" (task tanggal lewat) = perilaku web: kirim/antrekan `DOP_UPDATE`
+  /// DULU, lalu buka form laporan yang SAMA ([dopWorkTask]). Ditolak server → pesan seperti
+  /// jenis kiriman lain dan form TIDAK dibuka.
   Future<void> _work(DopTask t) async {
+    if ((_pair(t)?.w ?? '') == 'update') {
+      final r = await dopUpdateReport(store: widget.store, user: widget.user, submit: widget.submit,
+          task: t, evidenceStore: widget.evidenceStore, now: widget.now);
+      if (!mounted) return;
+      if (r.err != null) {
+        setState(() => _rejected[t.id] = '${dopKindLabel('DOP_UPDATE')} ditolak: ${r.err}');
+        return;
+      }
+      await _reload();
+      if (!mounted) return;
+      if (r.note.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.note)));
+    }
     await dopWorkTask(context, t, store: widget.store, user: widget.user, kebunLabels: widget.kebunLabels,
         location: widget.location, onWork: widget.onWork, onSl: widget.onSl, onAcq: widget.onAcq);
     if (mounted) await _refresh();

@@ -77,6 +77,20 @@ Future<void> dopTaskCommand(
   VoidCallback? onChanged,
 }) async {
   if (cmd == 'work') {
+    // Tombol "Update laporan" (task tanggal lewat) = perilaku web: kirim/antrekan `DOP_UPDATE`
+    // DULU, baru buka form laporan yang sama ([dopWorkTask]). Ditolak server → pesan, form TIDAK dibuka.
+    final pair = dopActionPair(task, today: witaDay(now ?? DateTime.now()), me: user.id, level: dopLevel(user.roles));
+    if (pair?.w == 'update') {
+      final r = await dopUpdateReport(store: store, user: user, submit: submit, task: task,
+          evidenceStore: evidenceStore, now: now);
+      if (!host.mounted) return;
+      if (r.err != null) {
+        ScaffoldMessenger.of(host).showSnackBar(
+            SnackBar(content: Text('${dopKindLabel('DOP_UPDATE')} ditolak: ${r.err}')));
+        return;
+      }
+      if (r.note.isNotEmpty) ScaffoldMessenger.of(host).showSnackBar(SnackBar(content: Text(r.note)));
+    }
     await dopWorkTask(host, task, store: store, user: user, kebunLabels: kebunLabels, location: location,
         onWork: onWork, onSl: onSl, onAcq: onAcq);
     onChanged?.call();

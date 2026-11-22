@@ -321,8 +321,10 @@ void main() {
     expect(w('S1').onPressed, isNull, reason: 'tanpa onSl: SL dikerjakan lewat web');
     expect(hint('S1'), 'Kerjakan lewat web.');
     await see('X1');
+    // Update laporan sekarang aktif di app (perilaku web): kirim DOP_UPDATE lalu buka form laporan.
     expect(find.descendant(of: find.byKey(const Key('dopWork_X1')), matching: find.text('Update laporan')), findsOneWidget);
-    expect(hint('X1'), 'Update laporan lewat web.');
+    expect(w('X1').onPressed, isNotNull, reason: 'update laporan tidak lagi diarahkan ke web');
+    expect(find.byKey(const Key('dopHint_X1')), findsNothing, reason: 'tidak ada lagi alasan "lewat web"');
     expect(m('X1').onPressed, isNotNull);
     expect(find.byKey(const Key('dopReason_X1')), findsOneWidget);
     await see('D1');
@@ -437,5 +439,54 @@ void main() {
     await tester.tap(find.byKey(const Key('dopTask_DONE1')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('homeTaskMeta')), findsOneWidget);
+  });
+
+  // --- Update laporan (perilaku web): task tanggal lewat → kirim DOP_UPDATE lalu buka form laporan ---
+  testWidgets('update: tugas hari ini tombolnya Kerjakan dan aktif', (tester) async {
+    await _pump(tester, [_t('UT1', '2026-11-05', 'MONEV')], onWork: (t, k) async {});
+    expect(find.descendant(of: find.byKey(const Key('dopWork_UT1')), matching: find.text('Kerjakan')), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('dopWork_UT1'))).onPressed, isNotNull);
+    expect(find.byKey(const Key('dopHint_UT1')), findsNothing);
+  });
+
+  testWidgets('update: tugas tanggal lewat tombol "Update laporan" AKTIF (tidak lagi lewat web)', (tester) async {
+    await _pump(tester, [_t('UL1', '2026-11-04', 'MONEV')], onWork: (t, k) async {});
+    await tester.tap(find.byKey(const Key('dopFlt_all')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const Key('dopWork_UL1')), matching: find.text('Update laporan')), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('dopWork_UL1'))).onPressed, isNotNull);
+    expect(find.byKey(const Key('dopHint_UL1')), findsNothing);
+  });
+
+  testWidgets('update: menekan tombol kirim tepat satu DOP_UPDATE {task_id} lalu buka form laporan', (tester) async {
+    final opened = <String>[];
+    final (srv, _, _) = await _pump(tester, [_t('UX1', '2026-11-04', 'MONEV')],
+        onWork: (t, k) async => opened.add('${t.code}:$k'));
+    await tester.tap(find.byKey(const Key('dopFlt_all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dopWork_UX1')));
+    await tester.pumpAndSettle();
+    expect(srv.created, hasLength(1), reason: 'tepat satu kiriman');
+    final c = srv.created.single;
+    expect(c['kind'], 'DOP_UPDATE');
+    expect(c['id'], c['client_submission_id']);
+    expect(c['payload_original'], {'task_id': 'id-UX1'}, reason: 'payload cuma task_id; server mengisi followup+report_updated_at');
+    expect(opened, ['UX1:kb-1'], reason: 'form laporan (jalur Kerjakan) dibuka setelah kirim sukses');
+  });
+
+  testWidgets('update: offline → kiriman masuk antrean dopq, tidak ada yang terkirim', (tester) async {
+    final st = _Store();
+    await DopStore(st, 7).writeTasks([DopTask.fromJson(_t('UO1', '2026-11-04', 'MONEV'))!], '2026-11-05T01:00:00Z');
+    final (srv, _, _) = await _pump(tester, [_t('UO1', '2026-11-04', 'MONEV')], offline: true, store: st,
+        onWork: (t, k) async {});
+    await tester.tap(find.byKey(const Key('dopFlt_all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dopWork_UO1')));
+    await tester.pumpAndSettle();
+    expect(srv.created, isEmpty, reason: 'offline: tidak ada kiriman terkirim');
+    final q = jsonDecode(st.v['dopq:7']!) as List;
+    expect(q, hasLength(1));
+    expect(q.single['kind'], 'DOP_UPDATE');
+    expect(q.single['taskId'], 'id-UO1');
   });
 }

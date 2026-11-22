@@ -57,13 +57,14 @@ class DopTask {
     required this.id, required this.code, required this.tanggal, this.assigneeId, this.assignerId,
     this.createdById, this.taskType = 'PLAN', this.activityType = '', this.sections = const [],
     this.targetPetaniId = '', this.targetKampungId = '', this.catatanTugas = '', this.catatanHasil = '', this.status = 'OPEN',
-    this.alasan = '', this.followup = '', this.closedAt = '', this.kebunIds = const [],
+    this.alasan = '', this.followup = '', this.closedAt = '', this.reportUpdatedAt = '', this.kebunIds = const [],
   });
   final String id, code, tanggal;
   final int? assigneeId, assignerId, createdById;
   final String taskType, activityType;
   final List<String> sections;
-  final String targetPetaniId, targetKampungId, catatanTugas, catatanHasil, status, alasan, followup, closedAt;
+  final String targetPetaniId, targetKampungId, catatanTugas, catatanHasil, status, alasan, followup, closedAt,
+      reportUpdatedAt;
   final List<String> kebunIds;
 
   String get day => tanggal.length >= 10 ? tanggal.substring(0, 10) : tanggal;
@@ -85,7 +86,8 @@ class DopTask {
       targetPetaniId: _s(j['targetPetaniId']), targetKampungId: _s(j['targetKampungId']),
       catatanTugas: _s(j['catatan_tugas']),
       catatanHasil: _s(j['catatan_hasil']), status: _s(j['status']), alasan: _s(j['alasan']),
-      followup: _s(j['followup_action']), closedAt: _s(j['closed_at']), kebunIds: kl,
+      followup: _s(j['followup_action']), closedAt: _s(j['closed_at']),
+      reportUpdatedAt: _s(j['report_updated_at']), kebunIds: kl,
     );
   }
 
@@ -93,14 +95,18 @@ class DopTask {
     'id': id, 'task_code': code, 'tanggal': tanggal, 'assigneeId': assigneeId, 'assignerId': assignerId,
     'createdById': createdById, 'task_type': taskType, 'activity_type': activityType, 'monev_sections': sections,
     'targetPetaniId': targetPetaniId, 'targetKampungId': targetKampungId, 'catatan_tugas': catatanTugas, 'catatan_hasil': catatanHasil,
-    'status': status, 'alasan': alasan, 'followup_action': followup, 'closed_at': closedAt, 'kebunIds': kebunIds,
+    'status': status, 'alasan': alasan, 'followup_action': followup, 'closed_at': closedAt,
+    'report_updated_at': reportUpdatedAt, 'kebunIds': kebunIds,
   };
 
-  /// Salinan setelah apply sukses (tampilan sebelum sinkron berikutnya).
+  /// Salinan setelah apply sukses (tampilan sebelum sinkron berikutnya). `DOP_UPDATE` cuma
+  /// menandai laporan sudah diperbarui (followup_action + report_updated_at); status/isi tetap.
   DopTask applied(DopAction a) {
     final j = toJson();
     if (a.kind == 'DOP_DONE') {
       j..['status'] = 'DONE_MANUAL'..['catatan_hasil'] = a.text.trim()..['closed_at'] = a.at;
+    } else if (a.kind == 'DOP_UPDATE') {
+      j..['followup_action'] = 'UPDATE_REPORT'..['report_updated_at'] = a.at;
     } else {
       j['alasan'] = a.text.trim();
     }
@@ -161,8 +167,9 @@ Set<String> dopActions(DopTask t, String today, int me, String level, String st)
 }
 
 /// Alasan tambahan khusus HP untuk slot kerja yang diizinkan web tapi belum ada di app ('' = bisa di HP).
+/// `update` sama dengan web: tombolnya aktif di app (aksi = kirim `DOP_UPDATE` lalu buka form laporan).
 String dopWorkHint(DopTask t, String w) {
-  if (w == 'update') return 'Update laporan lewat web.';
+  if (w == 'update') return '';
   if (t.activityType == 'MONEV' && t.kebunIds.isEmpty) return 'Task belum punya kebun.';
   return '';
 }
@@ -220,10 +227,10 @@ class DopAction {
   DopAction({required this.id, required this.kind, required this.taskId, required this.taskCode,
       required this.text, required this.at, this.evidence = const [], this.geo});
   final String id;
-  /// `DOP_DONE` atau `DOP_REASON`.
+  /// `DOP_DONE`, `DOP_REASON`, atau `DOP_UPDATE` (tandai laporan sudah diperbarui).
   final String kind;
   final String taskId, taskCode;
-  /// Catatan hasil (DONE) atau alasan (REASON).
+  /// Catatan hasil (DONE) atau alasan (REASON); kosong untuk DOP_UPDATE.
   final String text;
   /// Waktu kegiatan (UTC ISO) = done_at; tetap sama saat kirim ulang (hash stabil).
   final String at;
@@ -241,7 +248,7 @@ class DopAction {
 
   static DopAction? fromJson(Object? j) {
     if (j is! Map || j['id'] is! String || !uuidV4Pattern.hasMatch(j['id'] as String)) return null;
-    if (j['kind'] != 'DOP_DONE' && j['kind'] != 'DOP_REASON') return null;
+    if (j['kind'] != 'DOP_DONE' && j['kind'] != 'DOP_REASON' && j['kind'] != 'DOP_UPDATE') return null;
     return DopAction(id: j['id'] as String, kind: j['kind'] as String, taskId: _s(j['taskId']),
         taskCode: _s(j['taskCode']), text: _s(j['text']), at: _s(j['at']),
         evidence: j['evidence'] is List ? [for (final e in j['evidence'] as List) ?EvidenceFile.fromJson(e)] : const [],
@@ -249,9 +256,12 @@ class DopAction {
   }
 
   /// Payload `mobile_submission` (field yang dibaca server: task_id, catatan_hasil,
-  /// lampiran, done_at, alasan).
+  /// lampiran, done_at, alasan). `DOP_UPDATE` cuma `{task_id}` — server yang mengisi
+  /// `followup_action='UPDATE_REPORT'` + `report_updated_at` (app tidak mengirim keduanya).
   Map<String, dynamic> payload(Map<String, Map<String, dynamic>> uploaded, {required int userId,
-      required String username}) => {
+      required String username}) => kind == 'DOP_UPDATE' ? {
+    'task_id': taskId,
+  } : {
     'kind': kind,
     'client_submission_id': id,
     'task_id': taskId,
@@ -267,6 +277,13 @@ class DopAction {
     'app': appMeta(),
   };
 }
+
+/// Label aksi per jenis kiriman (pesan tolak/sukses) — satu tempat untuk semua kind DOP.
+String dopKindLabel(String kind) => switch (kind) {
+  'DOP_DONE' => 'Tandai selesai',
+  'DOP_UPDATE' => 'Update laporan',
+  _ => 'Alasan',
+};
 
 /// Cache task (`dop:<uid>`) dan antrean aksi (`dopq:<uid>`) di HP.
 class DopStore {
@@ -335,7 +352,12 @@ Future<({String? err, String note})> dopPushAction(DopAction a, {required DopSto
     await ds.writeTasks([for (final t in ts) t.id == a.taskId ? t.applied(a) : t], at);
     return (
       err: null,
-      note: (a.kind == 'DOP_DONE' ? '${a.taskCode} ditandai selesai' : 'Alasan ${a.taskCode} terkirim') +
+      // Teks catatan hasil per jenis kiriman (DONE selesai / UPDATE diperbarui / REASON alasan).
+      note: (a.kind == 'DOP_DONE'
+              ? '${a.taskCode} ditandai selesai'
+              : a.kind == 'DOP_UPDATE'
+                  ? 'Laporan ${a.taskCode} ditandai untuk diperbarui'
+                  : 'Alasan ${a.taskCode} terkirim') +
           (a.geo == null ? '' : ' · ${geoLabel(a.geo).text}'),
     );
   } on ApiException catch (e) {
@@ -394,9 +416,25 @@ Future<({int sent, int left, String note})> dopFlushQueue({
   return (sent: sent, left: sisa.length, note: note.isEmpty ? 'Tidak ada aksi yang menunggu kirim.' : note);
 }
 
+/// Tandai laporan task sudah diperbarui (tombol "Update laporan", perilaku web): mengirim kiriman
+/// `DOP_UPDATE` berisi cuma `{task_id}` lewat jalur kirim yang sama dengan aksi lain
+/// ([dopPushAction]): ada sinyal → langsung terkirim, tidak ada → masuk antrean `dopq:<uid>`.
+/// Server yang mengisi `followup_action='UPDATE_REPORT'` + `report_updated_at`; app hanya
+/// menerapkannya ke cache setelah kirim sukses. `err` = ditolak server (form laporan JANGAN
+/// dibuka), `note` = pesan untuk petugas.
+Future<({String? err, String note})> dopUpdateReport({
+  required DraftStore store,
+  required SessionUser user,
+  SubmitService? submit,
+  required DopTask task,
+  EvidenceStore evidenceStore = const AppDirEvidenceStore(folder: 'evidence_dop'),
+  DateTime? now,
+}) => dopPushAction(DopAction.create(kind: 'DOP_UPDATE', t: task, text: '', now: now),
+    ds: DopStore(store, user.id), user: user, submit: submit, evidenceStore: evidenceStore);
+
 const dopTaskFields = ['id', 'task_code', 'tanggal', 'assigneeId', 'assignerId', 'createdById', 'task_type',
     'activity_type', 'monev_sections', 'targetPetaniId', 'targetKampungId', 'catatan_tugas', 'catatan_hasil', 'status', 'alasan',
-    'followup_action', 'closed_at'];
+    'followup_action', 'closed_at', 'report_updated_at'];
 
 /// Task milik saya: semua yang masih OPEN + riwayat 30 hari terakhir.
 Future<List<DopTask>> fetchDopTasks(NocoApi api, int me, {DateTime? now}) async {
