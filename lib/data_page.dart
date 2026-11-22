@@ -100,6 +100,9 @@ class _DataPageState extends State<DataPage> {
   final Set<String> _pilih = {};
   final TextEditingController _cariCtl = TextEditingController();
   String _cari = '';
+  /// Daftar kampung: tersembunyi dulu (halaman tetap pendek), lalu dibuka bertahap.
+  bool _semuaKampung = false;
+  int _batas = 8;
   bool _loading = true;
 
   @override
@@ -361,23 +364,58 @@ class _DataPageState extends State<DataPage> {
     } else {
       kids.add(_petaSemua(_paket.first));
       if (_paket.length > 1) {
-        var n = 0;
-        final baris = <Widget>[];
-        for (var i = 1; i < _paket.length; i++) {
-          if (!_cocokCari(_paket[i])) continue;
-          n++;
-          baris.add(_paketRow(i, _paket[i]));
-        }
+        final total = _paket.length - 1;
+        final cocok = [
+          for (var i = 1; i < _paket.length; i++)
+            if (_cocokCari(_paket[i])) _paket[i]
+        ];
+        // Tersembunyi: 8 baris dulu. Terbuka: 8 + 12 per klik (atau semua saat mencari).
+        final tampil = _semuaKampung
+            ? (_cari.isEmpty ? cocok.take(_batas).toList() : cocok)
+            : cocok.take(8).toList();
+        final sisa = cocok.length - tampil.length;
         kids.add(const Divider(height: 1, color: KC.border2));
-        kids.add(_petaLabelKampung(n, _paket.length - 1));
-        if (_paket.length > 6) kids.add(_petaCari());
+        kids.add(_petaLabelKampung(cocok.length, total));
+        if (_semuaKampung && total > 6) kids.add(_petaCari());
         kids.add(_petaPilih());
-        kids.addAll(baris);
-        if (n == 0) {
+        if (cocok.isEmpty) {
           kids.add(const Padding(
             padding: EdgeInsets.fromLTRB(16, 6, 16, 10),
             child: Text('Tidak ada kampung yang cocok.', key: Key('dataPaketKosong'),
                 style: TextStyle(fontSize: 12.5, color: KC.muted)),
+          ));
+        } else {
+          for (final p in tampil) {
+            kids.add(_paketRow(_paket.indexOf(p), p));
+          }
+        }
+        if (sisa > 0) {
+          kids.add(Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            child: TextButton(
+              key: Key(_semuaKampung ? 'dataPaketLagi' : 'dataPaketSemua'),
+              onPressed: () => setState(() {
+                if (!_semuaKampung) {
+                  _semuaKampung = true;
+                  _batas = 16;
+                } else {
+                  _batas += 12;
+                }
+              }),
+              child: Text(_semuaKampung
+                  ? 'Tampilkan ${sisa > 12 ? 12 : sisa} lagi (sisa $sisa)'
+                  : 'Lihat semua $total kampung'),
+            ),
+          ));
+        }
+        if (_semuaKampung && total > 8) {
+          kids.add(Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            child: TextButton(
+              key: const Key('dataPaketTutup'),
+              onPressed: () => setState(() => _semuaKampung = false),
+              child: const Text('Sembunyikan daftar'),
+            ),
           ));
         }
       }
