@@ -90,6 +90,21 @@ void main() {
     expect(back.payload({}, userId: 7, username: 'u'), p);
   });
 
+  /// Doc 192: `dop_task_id` hanya ikut bila form dibuka DARI task DOP (server menutup task itu).
+  /// Form dari halaman kebun tidak mengisinya → field tidak boleh ada di payload.
+  test('payload MONEV: dop_task_id hanya saat dibuka dari task DOP', () {
+    final d = MonevDraft(id: 'e1000000-0000-4000-8000-000000000002', kebunId: 'kb', kebunLabel: 'KB',
+        stream: 'PRESERVATION', date: '2026-11-05', sections: {'yield'}, gapVersion: 1, gapScope: 'FULL');
+    final dariKebun = d.payload({}, userId: 7, username: 'u');
+    expect(dariKebun.containsKey('dop_task_id'), isFalse, reason: 'dari halaman kebun tanpa dop_task_id');
+    final dariTask = d.payload({}, userId: 7, username: 'u', taskId: 'dop-task-uuid-1');
+    expect(dariTask['dop_task_id'], 'dop-task-uuid-1');
+    expect(dariTask['kind'], 'MONEV');
+    expect(dariTask['kebun_id'], 'kb');
+    // taskId kosong (bukan dari task) juga tidak disertakan, sama seperti tidak diisi.
+    expect(d.payload({}, userId: 7, username: 'u', taskId: '').containsKey('dop_task_id'), isFalse);
+  });
+
   test('newYield default buah basah + satuan produk', () {
     final y = monevNewYield(master, '2026-11-05');
     expect([y.typeId, y.unitId, y.date], ['t-wet', 'u-kg', '2026-11-05']);

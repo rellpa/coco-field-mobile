@@ -170,13 +170,13 @@ const _kebun = [
 final _now = DateTime.utc(2026, 11, 5, 4); // 12:00 WITA
 
 Future<(_Srv, _Store)> _pump(WidgetTester tester, {List<String> roles = const ['plantpemandu'], bool offline = false,
-    List<MonevKebun> kebun = _kebun, _Srv? srv, ({String kebunId, List<String> sections, String date})? task,
+    List<MonevKebun> kebun = _kebun, _Srv? srv, _Store? store, ({String kebunId, List<String> sections, String date, String taskId})? task,
     String? kebunId}) async {
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final s = (srv ?? _Srv())..offline = offline;
-  final st = _Store();
+  final st = store ?? _Store();
   final api = NocoApi(s)..token = 'tok';
   final svc = SubmitService(api: api, store: st, userId: 7);
   await svc.load();
@@ -301,6 +301,8 @@ void main() {
     expect(srv.created, hasLength(1));
     final y = ((srv.created.single['payload_original'] as Map)['yield'] as List).single as Map;
     expect([y['type_id'], y['unit_id'], y['qty'], y['date']], ['t-wet', 'u-kg', 12.5, '2026-11-05']);
+    // Bukan dari task DOP → payload tidak boleh membawa dop_task_id (doc 192).
+    expect((srv.created.single['payload_original'] as Map).containsKey('dop_task_id'), isFalse);
     expect(find.text('Terkirim'), findsOneWidget);
   });
 
@@ -508,7 +510,7 @@ void main() {
   });
 
   testWidgets('dari DOP Kerjakan: kebun, bagian preset, tanggal task terisi; bagian tak tersedia diberitahu', (tester) async {
-    await _pump(tester, task: (kebunId: 'kb-d', sections: ['lp', 'vt', 'gap'], date: '2026-11-03'));
+    await _pump(tester, task: (kebunId: 'kb-d', sections: ['lp', 'vt', 'gap'], date: '2026-11-03', taskId: 'dop-task-1'));
     expect(find.byKey(const Key('step-lp')), findsOneWidget);
     expect(find.byKey(const Key('step-vt')), findsOneWidget);
     expect(tester.widget<FilterChip>(find.byKey(const Key('monevSec_lp'))).selected, isTrue);
@@ -520,7 +522,7 @@ void main() {
   });
 
   testWidgets('dari DOP Kerjakan: kebun tidak ada di HP -> pesan, form tidak dibuka', (tester) async {
-    await _pump(tester, task: (kebunId: 'kb-x', sections: ['gap'], date: '2026-11-05'));
+    await _pump(tester, task: (kebunId: 'kb-x', sections: ['gap'], date: '2026-11-05', taskId: 'dop-task-1'));
     expect(find.text('Kebun ini belum ada di data Monev HP. Perbarui data di beranda saat ada sinyal.'), findsOneWidget);
     expect(find.byKey(const Key('monevSend')), findsNothing);
   });
@@ -558,9 +560,34 @@ void main() {
   });
 
   testWidgets('dari task: form juga langsung terbuka', (tester) async {
-    await _pump(tester, task: (kebunId: 'kb-d', sections: const ['lp'], date: '2026-11-05'));
+    await _pump(tester, task: (kebunId: 'kb-d', sections: const ['lp'], date: '2026-11-05', taskId: 'dop-task-1'));
     expect(find.byKey(const Key('monevForm')), findsOneWidget);
     expect(find.byKey(const Key('monevNew')), findsNothing);
+  });
+
+  /// Doc 192: form yang dibuka DARI task DOP mengirim `dop_task_id` (server menutup task itu).
+  /// Bukti end-to-end lewat payload yang benar-benar sampai ke `mobile_submission:create`.
+  /// Kasus kebalikannya (dari halaman kebun → tanpa `dop_task_id`) dicek di tes offline di bawah.
+  testWidgets('dari task DOP: kiriman Monev membawa dop_task_id', (tester) async {
+    final srv = _Srv();
+    final st = _Store();
+    // 1) buka sekali tanpa task: master terunduh & tersimpan di HP (syarat "master belum terunduh").
+    await _pump(tester, srv: srv, store: st);
+    // 2) buka DARI task: form langsung terbuka (stepper penuh) → isi GAP lalu Ajukan.
+    //    Lepas pohon widget dulu supaya state halaman dibangun ulang (initState → baca master dari HP).
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, srv: srv, store: st,
+        task: (kebunId: 'kb-p', sections: const ['gap'], date: '2026-11-05', taskId: 'dop-task-1'));
+    await _go(tester, 'gap');
+    await tester.tap(find.byKey(const Key('monevAsp_A01')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('monevRb_A01-P0_2')));
+    await tester.pumpAndSettle();
+    await _send(tester);
+    expect(srv.created, hasLength(1));
+    final p = (srv.created.single['payload_original'] as Map).cast<String, dynamic>();
+    expect(p['dop_task_id'], 'dop-task-1');
+    expect(p['kebun_id'], 'kb-p');
   });
 
   testWidgets('tanpa kebun tujuan: daftar Monev tetap normal + tombol Kunjungan baru', (tester) async {

@@ -941,7 +941,7 @@ class _HomePageState extends State<HomePage> {
       '${k['id']}': '${k['name'] ?? 'Kampung'}'};
     await dopTaskCommand(context, t, cmd, user: u, store: widget.store, submit: widget.submit, now: widget.now,
       kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
-      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day, taskId: t.id)),
       onSl: (t) => _openSl(date: t.day),
       onAcq: (t) => _openAcq(fresh: true,
           taskPetaniId: t.targetPetaniId, taskPetani: petaniLabels[t.targetPetaniId] ?? '',
@@ -1163,7 +1163,7 @@ class _HomePageState extends State<HomePage> {
       kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
       petaniLabels: petaniLabels,
       kampungLabels: kampungLabels,
-      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day, taskId: t.id)),
       onSl: (t) => _openSl(date: t.day),
       // Task Akuisisi: buka form akuisisi dengan petani/kampung target task sudah terisi.
       onAcq: (t) => _openAcq(fresh: true,
@@ -1326,7 +1326,7 @@ class _HomePageState extends State<HomePage> {
     go();
   }
 
-  Future<void> _openMonev({({String kebunId, List<String> sections, String date})? task, String? kebunId, String? section}) async {
+  Future<void> _openMonev({({String kebunId, List<String> sections, String date, String taskId})? task, String? kebunId, String? section}) async {
     final u = widget.user;
     if (u == null) return;
     final b = widget.data;
@@ -1356,7 +1356,7 @@ class _HomePageState extends State<HomePage> {
       store: widget.store, user: u, api: widget.api, submit: widget.submit,
       kebunLabels: {for (final k in b?.kebun ?? const <Map<String, dynamic>>[]) '${k['id']}': '${k['label']}'},
       petaniLabels: petaniLabels,
-      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day)),
+      onWork: (t, kid) => _openMonev(task: (kebunId: kid, sections: t.sections, date: t.day, taskId: t.id)),
       onSl: (t) => _openSl(date: t.day),
       // Task Akuisisi: buka form akuisisi dengan petani/kampung target task sudah terisi.
       // Petugas lapangan (PFF/Pemandu) memang mengajukan kebun baru lewat app, bukan lewat web.

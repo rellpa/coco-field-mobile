@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:coco/dop.dart';
+import 'package:coco/dop_filter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -63,6 +64,27 @@ void main() {
     expect(done.status, 'DONE_MANUAL');
     expect(dopStatus(done, '2026-11-05').$2, 'Selesai');
     expect(t.applied(r).alasan, 'hujan');
+  });
+
+  /// Doc 192 (DOP auto close): server menutup task saat laporan Monev dari task diterima, dengan
+  /// status baru `DONE_AUTO`. App harus mengenalnya persis seperti `DONE_MANUAL` — status tampil
+  /// "Selesai", masuk chip "Selesai", bukan "Perlu tindakan"/"Terlambat".
+  test('DONE_AUTO = Selesai, filter done menangkap, act/terlambat tidak', () {
+    const today = '2026-11-05', besok = '2026-11-06';
+    void cek(String status) {
+      // tanggal sengaja di masa lalu supaya 'terlambat' benar-benar diuji (bukan lolos karena hari ini).
+      final t = DopTask.fromJson({'id': 'T-$status', 'task_code': 'D-1', 'tanggal': '2026-11-03',
+          'activity_type': 'MONEV', 'status': status, 'assigneeId': 7, 'assignerId': 9})!;
+      expect(dopStatus(t, today), ('ok', 'Selesai'), reason: '$status tampil Selesai');
+      final act = dopActions(t, today, 7, 'FF', 'Selesai').isNotEmpty;
+      expect(act, isFalse, reason: '$status tidak perlu tindakan');
+      bool hit(String s) => dopFltStatusHit(t, s, today: today, tomorrow: besok, act: act, queued: false, rejected: false);
+      expect(hit('done'), isTrue, reason: '$status masuk chip Selesai');
+      expect(hit('act'), isFalse, reason: '$status keluar dari Perlu tindakan');
+      expect(hit('terlambat'), isFalse, reason: '$status keluar dari Terlambat');
+    }
+    cek('DONE_MANUAL');
+    cek('DONE_AUTO');
   });
 
   test('bypass impact hanya untuk MONEV/SL/AKUISISI', () {

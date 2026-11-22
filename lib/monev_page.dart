@@ -41,7 +41,9 @@ class MonevPage extends StatefulWidget {
   final LocationSource location;
   final bool mapTiles;
   /// Dari DOP "Kerjakan" (web openMonev): langsung buka kunjungan baru dengan kebun, bagian, dan tanggal task.
-  final ({String kebunId, List<String> sections, String date})? task;
+  /// [taskId] = `dop_task.id`; hanya terisi bila form dibuka dari task DOP → ikut sebagai `dop_task_id`
+  /// supaya server menutup tasknya (DONE_AUTO, doc 192). Jalur bukan-task mengosongkannya.
+  final ({String kebunId, List<String> sections, String date, String taskId})? task;
   final DraftStore store;
   final SessionUser user;
   final List<MonevKebun> kebun;
@@ -251,7 +253,8 @@ class _MonevPageState extends State<MonevPage> {
     if (svc == null) throw const ApiOffline('Belum login');
     try {
       final up = await svc.uploadAll([for (final f in d.allFiles) (d.id, f)], widget.evidenceStore);
-      await svc.submit(id: d.id, kind: 'MONEV', payload: d.payload(up, userId: widget.user.id, username: widget.user.username),
+      await svc.submit(id: d.id, kind: 'MONEV',
+          payload: d.payload(up, userId: widget.user.id, username: widget.user.username, taskId: widget.task?.taskId),
           capturedAt: d.at);
       return null;
     } on ApiOffline {

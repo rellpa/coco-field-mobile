@@ -119,6 +119,9 @@ class DopTask {
   if (t.status == 'CANCELLED') return ('neutral', 'Dibatalkan');
   if (t.status == 'CLOSED') return ('neutral', _fuDone[t.followup] ?? 'Ditutup');
   if (t.status == 'DONE_MANUAL') return ('ok', 'Selesai');
+  // Ditutup otomatis oleh server saat laporan Monev dari task ini diterima (doc 192). Tampil sama
+  // dengan DONE_MANUAL supaya filter 'done'/'act'/'terlambat' memperlakukannya sama.
+  if (t.status == 'DONE_AUTO') return ('ok', 'Selesai');
   if (t.taskType == 'CATATAN') return ('info', 'Tercatat');
   if (t.day.compareTo(today) < 0) return ('bad', 'Tidak terlaksana');
   return ('neutral', 'Belum mulai');

@@ -269,12 +269,18 @@ class MonevDraft {
   List<String> get activeSections => [for (final s in monevAvail[stream] ?? const <String>[]) if (sections.contains(s)) s];
 
   /// Payload `mobile_submission` (field yang dibaca server p1c_monev.js).
-  Map<String, dynamic> payload(Map<String, Map<String, dynamic>> uploaded, {required int userId, required String username}) {
+  ///
+  /// [taskId] (`dop_task_id`) hanya diisi kalau form dibuka DARI task DOP: server menutup task itu
+  /// di transaksi yang sama (`DONE_AUTO`, doc 192). Form dari halaman kebun tidak mengisinya →
+  /// field tidak ikut terkirim.
+  Map<String, dynamic> payload(Map<String, Map<String, dynamic>> uploaded, {required int userId,
+      required String username, String? taskId}) {
     final on = activeSections;
     return {
       'kind': 'MONEV',
       'client_submission_id': id,
       'kebun_id': kebunId,
+      if (taskId != null && taskId.isNotEmpty) 'dop_task_id': taskId,
       'tanggal_monev': date,
       'geo_check': ?geo,
       'sections': on,
