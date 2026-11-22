@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'bundle_store.dart';
 import 'dop.dart' show DopAction, DopStore, DopTask, dopKindLabel;
 import 'gap.dart' show GapDraft, decodeGapDrafts;
+import 'kebun_geo.dart' show readKebunGeo;
 import 'main.dart' show AcquisitionDraft, DraftStore;
 import 'offline_map.dart';
+import 'tile_cache.dart' show TileXYZ;
 import 'server.dart' show NocoApi, SessionUser;
 import 'session.dart' show BootstrapData;
 import 'subreview.dart';
@@ -48,6 +50,7 @@ class DataPage extends StatefulWidget {
     this.onFlush,
     this.syncing = false,
     this.now,
+    this.offlineMap,
   });
 
   final String owner;
@@ -65,6 +68,9 @@ class DataPage extends StatefulWidget {
   final bool syncing;
   final DateTime? now;
 
+  /// Pengelola unduhan peta (dimiliki app_shell). Null = blok unduh dimatikan.
+  final OfflineMapController? offlineMap;
+
   @override
   State<DataPage> createState() => _DataPageState();
 }
@@ -78,6 +84,9 @@ class _DataPageState extends State<DataPage> {
   List<SavedMapArea> _areas = [];
   /// Ubin peta yang tersimpan sebelum catatan per wilayah ada (blok peta).
   int _savedTiles = 0;
+  /// Pilihan unduhan peta (blok 4, doc 189): paket "semua area" + satu baris per kampung.
+  List<_Paket> _paket = [];
+  final Set<String> _pilih = {};
   bool _loading = true;
 
   @override
@@ -130,6 +139,7 @@ class _DataPageState extends State<DataPage> {
       }
       final areas = u == null ? <SavedMapArea>[] : await readSavedMapAreas(widget.store, u.id);
       final savedTiles = u == null ? 0 : await readSavedTileCount(widget.store, u.id);
+      final paket = await _hitungPaket(u);
       if (!mounted) return;
       setState(() {
         _acq = acq;
@@ -139,6 +149,12 @@ class _DataPageState extends State<DataPage> {
         _bundles = bundles;
         _areas = areas;
         _savedTiles = savedTiles;
+        _paket = paket;
+        // Pilihan awal: kampung pengguna sendiri (sekali saja, tidak menimpa pilihan manual).
+        if (_pilih.isEmpty && paket.isNotEmpty) {
+          final kp = u?.kampungId ?? '';
+          _pilih.add(paket.any((p) => p.id == kp) ? kp : paket.first.id);
+        }
       });
     } catch (_) {
       // Data rusak: biarkan tampilan apa adanya (checklist tetap terbuka).
@@ -301,29 +317,257 @@ class _DataPageState extends State<DataPage> {
 
   // ------------------------------------------------------------- blok 4
 
+  /// Blok 4 = pengelola unduhan peta (doc 189 §3 blok 4 + permintaan owner
+  /// 2026-11-23: user bebas memilih paketnya, ukuran terlihat sebelum mulai).
+  /// Isinya: wilayah yang sudah tersimpan + daftar paket unduhan + ringkasan ukuran.
   Widget _peta() {
-    if (_areas.isEmpty) {
-      // Peta lama (disimpan sebelum catatan per wilayah ada) tetap dihitung supaya blok ini
-      // tidak salah bilang "belum ada". Rincian per wilayah menyusul saat alur simpan peta
-      // mencatat wilayahnya.
-      if (_savedTiles > 0) {
-        return _card([
-          _row(
-            Icons.map_outlined,
-            'Peta tersimpan',
-            '$_savedTiles ubin · perkiraan ${(_savedTiles * _mbPerTile).toStringAsFixed(1)} MB',
-            const Key('dataMapTiles'),
-          ),
-        ]);
+    final ctl = widget.offlineMap;
+    final kids = <Widget>[
+      _petaTersimpan(),
+      const Divider(height: 1, color: KC.border2),
+      _petaHead(),
+    ];
+    if (ctl == null) {
+      kids.add(const Padding(
+        padding: EdgeInsets.fromLTRB(16, 4, 16, 14),
+        child: Text('Unduh peta belum siap di sesi ini.', key: Key('dataPetaOff'),
+            style: TextStyle(fontSize: 12.5, color: KC.muted)),
+      ));
+    } else if (_paket.isEmpty) {
+      kids.add(const Padding(
+        padding: EdgeInsets.fromLTRB(16, 4, 16, 14),
+        child: Text('Belum ada titik petani/kebun yang bisa diunduh.', key: Key('dataPaketEmpty'),
+            style: TextStyle(fontSize: 12.5, color: KC.muted)),
+      ));
+    } else {
+      for (var i = 0; i < _paket.length; i++) {
+        kids.add(_paketRow(i, _paket[i]));
       }
-      return _card([
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('Belum ada peta tersimpan', key: Key('dataMapEmpty'), style: TextStyle(fontSize: 13.5, color: KC.muted)),
-        ),
-      ]);
+      kids.add(_petaPilih());
+      kids.add(_petaFooter(ctl));
     }
-    return _card([for (var i = 0; i < _areas.length; i++) _areaRow(i, _areas[i])]);
+    return _card(kids);
+  }
+
+  /// Wilayah yang sudah tersimpan di HP (perilaku lama dipertahankan, termasuk peta yang
+  /// disimpan sebelum catatan per wilayah ada).
+  Widget _petaTersimpan() {
+    if (_areas.isEmpty) {
+      if (_savedTiles > 0) {
+        return _row(Icons.map_outlined, 'Peta tersimpan',
+            '$_savedTiles ubin · ${fmtTileSize(_savedTiles)}', const Key('dataMapTiles'));
+      }
+      return const Padding(
+        padding: EdgeInsets.all(16),
+        child: Text('Belum ada peta tersimpan', key: Key('dataMapEmpty'),
+            style: TextStyle(fontSize: 13.5, color: KC.muted)),
+      );
+    }
+    final total = _areas.fold<int>(0, (a, b) => a + b.tiles);
+    return Column(children: [
+      _row(Icons.map_outlined, 'Peta tersimpan di HP',
+          '${_areas.length} wilayah · ${fmtTileSize(total)}', const Key('dataMapSummary')),
+      for (var i = 0; i < _areas.length; i++) _areaRow(i, _areas[i]),
+    ]);
+  }
+
+  Widget _petaHead() => const Padding(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 2),
+        child: Row(children: [
+          Icon(Icons.download_for_offline_outlined, size: 20, color: KC.text2),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Unduh peta offline',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: KC.text)),
+              SizedBox(height: 1),
+              Text('Pilih yang mau disimpan di HP — peta tetap tampil tanpa sinyal.',
+                  style: TextStyle(fontSize: 11.5, color: KC.muted)),
+            ]),
+          ),
+        ]),
+      );
+
+  Widget _paketRow(int i, _Paket p) {
+    final on = _pilih.contains(p.id);
+    void ubah(bool v) => setState(() => v ? _pilih.add(p.id) : _pilih.remove(p.id));
+    return InkWell(
+      key: Key('dataMapPaket_$i'),
+      onTap: () => ubah(!on),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 0, 6, 0),
+        child: Row(children: [
+          Checkbox(key: Key('dataMapPick_$i'), value: on, onChanged: (v) => ubah(v == true)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(p.nama, style: const TextStyle(fontSize: 14, color: KC.text)),
+              Text(p.meta, key: Key('dataMapMeta_$i'), style: const TextStyle(fontSize: 11.5, color: KC.muted)),
+              Text(p.ukuran, key: Key('dataMapPaketSize_$i'),
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600,
+                      color: p.ubin == 0 ? KC.muted : KC.green)),
+            ]),
+          ),
+          if (p.ubin > 0)
+            IconButton(
+              key: Key('dataMapGo_$i'),
+              tooltip: 'Unduh wilayah ini',
+              icon: const Icon(Icons.download_outlined, size: 20),
+              color: KC.green,
+              onPressed: widget.offlineMap == null ? null : () => _unduh([p]),
+            )
+          else
+            const SizedBox(width: 8),
+        ]),
+      ),
+    );
+  }
+
+  Widget _petaPilih() => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+        child: Wrap(children: [
+          TextButton(
+            key: const Key('dataSelAll'),
+            onPressed: () => setState(() => _pilih.addAll([for (final p in _paket) p.id])),
+            child: const Text('Pilih semua'),
+          ),
+          TextButton(
+            key: const Key('dataSelNone'),
+            onPressed: () => setState(_pilih.clear),
+            child: const Text('Kosongkan'),
+          ),
+        ]),
+      );
+
+  /// Ringkasan pilihan + tombol unduh (ukuran terlihat sebelum mulai) + status unduhan.
+  Widget _petaFooter(OfflineMapController ctl) => ListenableBuilder(
+        listenable: ctl,
+        builder: (_, _) {
+          final sel = [for (final p in _paket) if (_pilih.contains(p.id)) p];
+          final ubin = sel.fold<int>(0, (a, p) => a + p.ubin);
+          return Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+              child: Row(children: [
+                const Icon(Icons.sd_storage_outlined, size: 18, color: KC.text2),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    sel.isEmpty
+                        ? 'Belum ada yang dipilih'
+                        : 'Terpilih ${sel.length} paket · $ubin ubin · ${fmtTileSize(ubin)}',
+                    key: const Key('dataSelInfo'),
+                    style: const TextStyle(fontSize: 12.5, color: KC.text),
+                  ),
+                ),
+              ]),
+            ),
+            if (ctl.running)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+                child: Row(children: [
+                  const Expanded(
+                    child: Text('Mengunduh peta...',
+                        key: Key('dataUnduhProg'), style: TextStyle(fontSize: 12.5, color: KC.text)),
+                  ),
+                  Text('${ctl.done}/${ctl.total}', style: const TextStyle(fontSize: 12.5, color: KC.muted)),
+                  TextButton(
+                    key: const Key('dataUnduhStop'),
+                    onPressed: ctl.stop,
+                    child: const Text('Hentikan'),
+                  ),
+                ]),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const Key('dataUnduhPick'),
+                  onPressed: sel.isEmpty || ctl.running ? null : () => _unduh(sel),
+                  icon: const Icon(Icons.download, size: 18),
+                  label: Text(sel.isEmpty ? 'Unduh terpilih' : 'Unduh terpilih (${sel.length})'),
+                ),
+              ),
+            ),
+          ]);
+        },
+      );
+
+  // ------------------------------------------------- blok 4: hitung & jalankan
+
+  /// Daftar paket unduh: "semua area tercover" + satu paket per kampung yang ada datanya.
+  /// Semua angka dihitung dari data yang sudah ada di HP (tidak menambah request baru).
+  Future<List<_Paket>> _hitungPaket(SessionUser? u) async {
+    final b = widget.data;
+    if (u == null || b == null) return [];
+    try {
+      final (kgeo, _) = await readKebunGeo(widget.store, u.id);
+      final out = <_Paket>[];
+      final all = offlinePlan(b.petani, kebun: kgeo, kampungId: u.kampungId);
+      if (all.isNotEmpty) {
+        out.add(_Paket(
+          id: '*',
+          nama: 'Semua area tercover',
+          petani: petaniPoints(b.petani).length,
+          kebun: kgeo.where((k) => k.bounds != null).length,
+          tiles: all,
+        ));
+      }
+      for (final kp in b.kampung) {
+        final id = '${kp['id']}';
+        final nama = '${kp['nama'] ?? kp['name'] ?? id}';
+        final pt = [for (final p in b.petani) if ('${p['kampung_id']}' == id) p];
+        final kb = [for (final k in kgeo) if (k.kampungId == id) k];
+        if (pt.isEmpty && kb.isEmpty) continue;
+        final t = offlinePlan(pt, kebun: kb, kampungId: id);
+        if (t.isEmpty) continue;
+        out.add(_Paket(
+          id: id,
+          nama: nama,
+          petani: petaniPoints(pt).length,
+          kebun: kb.where((k) => k.bounds != null).length,
+          tiles: t,
+        ));
+      }
+      return _dgnSisa(out);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Hitung ulang sisa (ubin yang belum tersimpan) tiap paket.
+  Future<List<_Paket>> _dgnSisa(List<_Paket> paket) async {
+    final ctl = widget.offlineMap;
+    if (ctl == null || paket.isEmpty) return paket;
+    final out = <_Paket>[];
+    for (final p in paket) {
+      out.add(p.dgnUbin((await ctl.missingOf(p.tiles)).length));
+    }
+    return out;
+  }
+
+  Future<void> _unduh(List<_Paket> pk) async {
+    final ctl = widget.offlineMap;
+    if (ctl == null) return;
+    final seen = <String>{};
+    final all = <TileXYZ>[];
+    for (final p in pk) {
+      for (final t in p.tiles) {
+        if (seen.add(tileId(t))) all.add(t);
+      }
+    }
+    final sisa = await ctl.missingOf(all);
+    if (!mounted) return;
+    if (sisa.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Peta pilihan sudah tersimpan semua.')),
+      );
+      return;
+    }
+    await ctl.run(sisa);
+    if (!mounted) return;
+    final sisaLagi = await _dgnSisa(_paket);
+    if (mounted) setState(() => _paket = sisaLagi);
   }
 
   Widget _areaRow(int i, SavedMapArea a) {
@@ -429,4 +673,25 @@ class _DataPageState extends State<DataPage> {
           ],
         ),
       );
+}
+
+/// Satu paket unduhan peta di layar Data & unduh (blok 4, doc 189).
+class _Paket {
+  _Paket({required this.id, required this.nama, required this.petani, required this.kebun,
+      required this.tiles, this.sisa = -1});
+  final String id, nama;
+  final int petani, kebun;
+
+  /// Semua ubin paket ini (rencana `offlinePlan`), belum dikurangi yang sudah tersimpan.
+  final List<TileXYZ> tiles;
+
+  /// Ubin yang BELUM tersimpan; -1 = belum dihitung (dianggap seluruhnya belum).
+  final int sisa;
+
+  _Paket dgnUbin(int n) =>
+      _Paket(id: id, nama: nama, petani: petani, kebun: kebun, tiles: tiles, sisa: n);
+
+  int get ubin => sisa < 0 ? tiles.length : sisa;
+  String get meta => '$petani titik petani · $kebun kebun';
+  String get ukuran => ubin == 0 ? 'sudah tersimpan' : '${fmtTileSize(ubin)} · $ubin ubin';
 }

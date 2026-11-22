@@ -939,6 +939,7 @@ class _HomePageState extends State<HomePage> {
         onFlush: widget.user == null ? null : _flushQueue,
         syncing: widget.syncing,
         now: widget.now,
+        offlineMap: widget.offlineMap,
       ),
     ));
     if (mounted) await _load();

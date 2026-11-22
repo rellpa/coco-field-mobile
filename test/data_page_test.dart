@@ -144,6 +144,7 @@ void main() {
 
     // Batal: dialog tertutup, wilayah tetap ada.
     await tester.ensureVisible(find.byKey(const Key('dataMapDelete_0')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('dataMapDelete_0')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('dataMapDeleteConfirm')), findsOneWidget);

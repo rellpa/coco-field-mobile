@@ -129,6 +129,13 @@ class OfflineMapController extends ChangeNotifier {
     ];
   }
 
+  /// Potongan dari [tiles] yang belum tersimpan (dipakai layar Data & unduh untuk
+  /// menghitung ukuran unduhan tiap pilihan wilayah, doc 189 blok 4).
+  Future<List<TileXYZ>> missingOf(List<TileXYZ> tiles) async {
+    await load();
+    return [for (final t in tiles) if (!_saved.contains(tileId(t))) t];
+  }
+
   /// Unduh [tiles] di latar belakang (4 paralel). Bisa dihentikan dengan [stop].
   Future<void> run(List<TileXYZ> tiles) async {
     if (running || tiles.isEmpty) return;
