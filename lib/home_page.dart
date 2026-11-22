@@ -480,7 +480,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openAcq({int? index, bool fresh = false, bool here = false, bool? asBundle,
-      String taskPetaniId = '', String taskPetani = '', String taskKampungId = '', String taskKampung = ''}) async {
+      String taskPetaniId = '', String taskPetani = '', String taskKampungId = '', String taskKampung = '',
+      String taskId = ''}) async {
     final b = widget.data;
     // Owner 2026-11-17: pilihan mode ditanyakan SEBELUM form, bukan di dalamnya. Hanya untuk
     // kunjungan BARU (fresh) — membuka draft lama tidak perlu ditanya lagi, modenya sudah tersimpan.
@@ -498,7 +499,8 @@ class _HomePageState extends State<HomePage> {
             ? AcquisitionDraftPage(owner: widget.owner, store: widget.store, openIndex: index,
                 startNew: fresh, initialBundle: bundleMode ?? false,
                 initialPetaniId: taskPetaniId, initialPetani: taskPetani,
-                initialKampungId: taskKampungId, initialKampung: taskKampung)
+                initialKampungId: taskKampungId, initialKampung: taskKampung,
+                initialTaskId: taskId)
             : AcquisitionDraftPage(
                 owner: widget.owner,
                 store: widget.store,
@@ -511,6 +513,7 @@ class _HomePageState extends State<HomePage> {
                 initialBundle: bundleMode ?? false,
                 initialPetaniId: taskPetaniId, initialPetani: taskPetani,
                 initialKampungId: taskKampungId, initialKampung: taskKampung,
+                initialTaskId: taskId,
               ),
       ),
     );
@@ -967,7 +970,8 @@ class _HomePageState extends State<HomePage> {
       onSl: (t) => _openSl(date: t.day),
       onAcq: (t) => _openAcq(fresh: true,
           taskPetaniId: t.targetPetaniId, taskPetani: petaniLabels[t.targetPetaniId] ?? '',
-          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? ''),
+          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? '',
+          taskId: t.id),
       onChanged: () { if (mounted) _load(); },
     );
   }
@@ -1190,7 +1194,8 @@ class _HomePageState extends State<HomePage> {
       // Task Akuisisi: buka form akuisisi dengan petani/kampung target task sudah terisi.
       onAcq: (t) => _openAcq(fresh: true,
           taskPetaniId: t.targetPetaniId, taskPetani: petaniLabels[t.targetPetaniId] ?? '',
-          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? ''),
+          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? '',
+          taskId: t.id),
       onChanged: () { if (mounted) _load(); },
     );
   }
@@ -1384,7 +1389,8 @@ class _HomePageState extends State<HomePage> {
       // Petugas lapangan (PFF/Pemandu) memang mengajukan kebun baru lewat app, bukan lewat web.
       onAcq: (t) => _openAcq(fresh: true,
           taskPetaniId: t.targetPetaniId, taskPetani: petaniLabels[t.targetPetaniId] ?? '',
-          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? ''),
+          taskKampungId: t.targetKampungId, taskKampung: kampungLabels[t.targetKampungId] ?? '',
+          taskId: t.id),
       kebunId: kebunId,
     )));
     if (mounted) await _load();

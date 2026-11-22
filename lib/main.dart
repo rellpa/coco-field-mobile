@@ -97,11 +97,15 @@ class AcquisitionDraft {
     this.petaniId = '', this.kampungId = '', this.jenisId = '',
     this.notes = '', this.keterangan = '',
     this.petaniMode = 'sidx', this.calonPetaniId = '', this.savedAt = '', this.geo,
-    this.asBundle = false,
+    this.asBundle = false, this.taskId = '',
   });
   /// Owner 2026-11-17: pilihan ini dipindah ke AWAL form (bukan tombol di akhir) supaya petugas
   /// sadar sejak awal. `true` = kebun ini dikumpulkan sebagai bundle (semua bagian, satu ACC).
   final bool asBundle;
+  /// Fase C (doc 195, keputusan owner 2026-11-23): `dop_task.id` bila pengajuan ini dibuka DARI task
+  /// DOP. Ikut terkirim sebagai `dop_task_id`; server memvalidasi task itu dan menutupnya
+  /// otomatis (`DONE_AUTO`) begitu pengajuan diterima. Kosong = pengajuan biasa dari Beranda.
+  final String taskId;
   /// Lokasi pengisi saat simpan (validasi kehadiran, owner 2026-11-11), dinilai
   /// terhadap polygon draft ini; dikirim sebagai `geo_check` (kebun_geo.dart).
   final Map<String, dynamic>? geo;
@@ -158,6 +162,7 @@ class AcquisitionDraft {
       notes: _str(json['notes']), keterangan: _str(json['keterangan']),
       petaniMode: json['petaniMode'] == 'baru' ? 'baru' : 'sidx',
       asBundle: json['asBundle'] == true,
+      taskId: json['taskId'] is String ? json['taskId'] as String : '',
       calonPetaniId: _str(json['calonPetaniId']), savedAt: _str(json['savedAt']),
       geo: json['geo'] is Map ? (json['geo'] as Map).cast<String, dynamic>() : null,
       evidence: json['evidence'] is List
@@ -175,7 +180,7 @@ class AcquisitionDraft {
     'petani': petani, 'kampung': kampung, 'tahun': tahun, 'jenis': jenis,
     'petaniId': petaniId, 'kampungId': kampungId, 'jenisId': jenisId,
     'notes': notes, 'keterangan': keterangan,
-    'petaniMode': petaniMode, 'calonPetaniId': calonPetaniId, 'asBundle': asBundle,
+    'petaniMode': petaniMode, 'calonPetaniId': calonPetaniId, 'asBundle': asBundle, 'taskId': taskId,
     'polygon': polygon, 'polygonInput': polygonInput,
     'clientSubmissionId': clientSubmissionId, 'savedAt': savedAt,
     'evidence': [for (final e in evidence) e.toJson()],
@@ -354,10 +359,14 @@ class AcquisitionDraftPage extends StatefulWidget {
     this.submit, this.user, this.openIndex, this.startNew = false, this.startHere = false,
     this.initialBundle = false,
     this.initialPetaniId = '', this.initialPetani = '', this.initialKampungId = '', this.initialKampung = '',
+    this.initialTaskId = '',
   });
   /// Target task DOP Akuisisi (doc/owner 2026-11-20): draft baru langsung terisi petani & kampung
   /// dari task, supaya "Kerjakan" dari Tugas saya tidak minta petugas memilih ulang.
   final String initialPetaniId, initialPetani, initialKampungId, initialKampung;
+  /// Fase C (doc 195): task DOP yang membuka form ini — diteruskan ke draft (`taskId`) lalu ke
+  /// payload sebagai `dop_task_id`. Kosong = dibuka dari Beranda.
+  final String initialTaskId;
   /// Mode yang sudah dipilih di layar awal ([AcqModePage]). Form menyesuaikan tombolnya, jadi
   /// pilihan tidak ditanyakan dua kali.
   final bool initialBundle;
@@ -494,9 +503,10 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       final oi = widget.openIndex;
       if (widget.startNew || widget.startHere) {
         _activeIndex = null;
-        _showDraft(widget.startNew && widget.initialPetaniId.isNotEmpty
+        _showDraft(widget.startNew && (widget.initialPetaniId.isNotEmpty || widget.initialTaskId.isNotEmpty)
             ? AcquisitionDraft(petaniId: widget.initialPetaniId, petani: widget.initialPetani,
-                kampungId: widget.initialKampungId, kampung: widget.initialKampung)
+                kampungId: widget.initialKampungId, kampung: widget.initialKampung,
+                taskId: widget.initialTaskId)
             : const AcquisitionDraft());
         if (widget.startHere) {
           _message = 'Draft baru di lokasi Anda · belum disimpan';

@@ -294,6 +294,9 @@ Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
     List<Map<String, dynamic>> overlap = const []}) => {
   'kind': 'ACQUISITION',
   'client_submission_id': d.clientSubmissionId,
+  // Fase C (doc 195): hanya ada kalau pengajuan dibuka dari task DOP. Server memvalidasi task-nya
+  // (ada, milik pengirim, masih terbuka, aktivitas AKUISISI) dan menutupnya DONE_AUTO.
+  if (d.taskId.isNotEmpty) 'dop_task_id': d.taskId,
   'petani': d.petaniMode == 'baru' && cp != null
       ? {'mode': 'BARU', 'calon_id': cp.id, 'nama': cp.nama, 'hp': cp.hp, 'nik': cp.nik, 'jk': cp.jk,
           'kampung_id': cp.kampungId, 'kampung': cp.kampung, 'kampung_dari_gps': cp.kampungDariGps,
