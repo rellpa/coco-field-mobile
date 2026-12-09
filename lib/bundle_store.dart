@@ -68,8 +68,12 @@ class KebunBundle {
     required this.createdAt,
     required this.acquisition,
     Map<String, dynamic>? sections,
+    List<String>? evidenceDirs,
+    List<Map<String, dynamic>>? attachmentMeta,
     this.updatedAt = '',
-  }) : sections = sections ?? <String, dynamic>{};
+  })  : sections = sections ?? <String, dynamic>{},
+        evidenceDirs = evidenceDirs ?? <String>[],
+        attachmentMeta = attachmentMeta ?? <Map<String, dynamic>>[];
 
   /// Id lokal yang tetap sejak bundel dibuat (dipakai sebagai id kebun di HP).
   /// Selalu berawalan `bd-` supaya tidak pernah bentrok dengan id kebun server (uuid).
@@ -86,6 +90,24 @@ class KebunBundle {
   /// Bagian lain yang dicatat saat kunjungan: `gap`, `req`, `yield`, `util`, `dmp`, `lp`, `lt`, `vt`.
   /// Bentuknya identik dengan yang dibaca p1c_monev.js, jadi tidak ada penerjemahan.
   final Map<String, dynamic> sections;
+
+  /// Folder lampiran HP yang masih dirujuk bundel ini: `clientSubmissionId` draft akuisisi/modul yang
+  /// isinya sudah diserap, dan `localId` bundel untuk evidence milik bundel sendiri.
+  ///
+  /// Kenapa harus disimpan: begitu draft akuisisi dihapus (`_makeBundle`), `removeOrphans` tidak lagi
+  /// melihat id-nya dan akan menghapus folder evidence-nya — padahal bundel belum terkirim dan
+  /// lampirannya belum diunggah. Akibatnya "Ajukan bundel" gagal dengan
+  /// `File ... hilang dari perangkat` (doc 208 §M4).
+  final List<String> evidenceDirs;
+
+  /// Lampiran yang sudah DISERAP ke bundel tetapi belum diunggah. Tiap entri berisi `p`
+  /// (placeholder angka negatif), `dir` (folder HP), dan `file` (metadata `EvidenceFile`).
+  ///
+  /// Bundel harus bisa dibuat tanpa sinyal, jadi saat serap tiap file diberi id sementara (angka
+  /// negatif) yang ditaruh di payload bagian. Saat "Ajukan bundel", file diunggah lalu placeholder
+  /// itu ditukar dengan id server — jadi urutannya benar: unggah → id → payload → hash → create
+  /// (doc 205). Tanpa ini, `lampiran` selalu `[]` karena id server belum ada (doc 208 §M2).
+  final List<Map<String, dynamic>> attachmentMeta;
 
   bool get isLocal => localId.startsWith(bundleIdPrefix);
 
@@ -146,6 +168,8 @@ class KebunBundle {
         'updatedAt': updatedAt,
         'acquisition': acquisition,
         'sections': sections,
+        'evidenceDirs': evidenceDirs,
+        'attachmentMeta': attachmentMeta,
       };
 
   static KebunBundle? fromJson(Object? j) {
@@ -161,6 +185,11 @@ class KebunBundle {
       updatedAt: '${j['updatedAt'] ?? ''}',
       acquisition: m(j['acquisition']),
       sections: m(j['sections']),
+      evidenceDirs: [for (final d in (j['evidenceDirs'] as List? ?? const [])) if (d is String) d],
+      attachmentMeta: [
+        for (final m in (j['attachmentMeta'] as List? ?? const []))
+          if (m is Map) m.cast<String, dynamic>(),
+      ],
     );
   }
 }
@@ -225,6 +254,21 @@ List<String> bundleLockedSections(KebunBundle b, {DateTime? today}) {
 /// Kode stream untuk daftar kebun & AVAIL Monev (`DEVELOPMENT`, `PRESERVATION`, ...).
 String bundleStreamCode(String tahunTanam, {DateTime? today}) =>
     bundleStreamOf(tahunTanam, today: today).name.toUpperCase();
+
+/// Folder lampiran yang masih dirujuk bundel yang belum terkirim.
+///
+/// Bundel LOKAL/ditolak masih menyimpan lampiran di HP (belum pernah diunggah), jadi folder-folder
+/// itu harus tetap dianggap hidup sampai bundel benar-benar terkirim. Setelah terkirim
+/// (`MENUNGGU_ACC`), isinya sudah ada di server — rujukan lokalnya boleh dilepas.
+Set<String> bundleEvidenceIds(List<KebunBundle> bundles) => {
+  for (final b in bundles)
+    if (b.status != BundleStatus.menungguAcc) ...[
+      ...b.evidenceDirs,
+      // Evidence milik bundel sendiri disimpan di folder id bundel (mis. saat Monev diisi dari hub
+      // bundel). Dulu ini tidak pernah disebut, jadi serap Monev/GAP pun kehilangan filenya.
+      b.localId,
+    ],
+};
 
 /// Simpanan bundel per user di perangkat (kunci `bundle:<userId>`), pola sama dengan
 /// `bootstrap:<userId>` dan draft lain: satu entri JSON utuh, ditulis lewat [DraftStore].
@@ -391,6 +435,8 @@ KebunBundle newBundle({
   required Map<String, dynamic> acquisition,
   required String now,
   Map<String, dynamic>? sections,
+  List<String>? evidenceDirs,
+  List<Map<String, dynamic>>? attachmentMeta,
 }) {
   assert(localId.startsWith(bundleIdPrefix), 'localId bundel harus berawalan $bundleIdPrefix');
   return KebunBundle(
@@ -399,5 +445,7 @@ KebunBundle newBundle({
     updatedAt: now,
     acquisition: acquisition,
     sections: sections,
+    evidenceDirs: evidenceDirs,
+    attachmentMeta: attachmentMeta,
   );
 }

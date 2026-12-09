@@ -520,7 +520,11 @@ class UtilVal {
       files: [for (final f in (j['files'] as List? ?? const [])) ?EvidenceFile.fromJson(f)]);
   Map<String, dynamic> payload(Map<String, Map<String, dynamic>> up) => {
     'line_id': lineId, 'status_id': statusId, if (qty != null) 'qty': qty, if (reasons.isNotEmpty) 'reasons': reasons,
-    if (note.trim().isNotEmpty) 'note': note.trim(), if (files.isNotEmpty) 'lampiran': [for (final f in files) up[f.id]!['id']],
+    if (note.trim().isNotEmpty) 'note': note.trim(),
+    // `?` — penyerapan ke bundel memanggil payload dengan peta upload kosong (evidence baru diunggah
+    // saat "Ajukan bundel"). Dulu `up[f.id]!` melempar Null check di situ, jadi "Simpan & kembali"
+    // pada modul Pemanfaatan gagal dan isiannya tidak pernah masuk bundel (doc 208 §M1).
+    if (files.isNotEmpty) 'lampiran': [for (final f in files) ?up[f.id]?['id']],
   };
 }
 

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'app_env.dart';
 import 'app_update.dart' show checkUpdate, updateBaseUrl;
 import 'acquisition_rules.dart';
+import 'bundle_send.dart' show bundleAttachFiles;
 import 'bundle_store.dart';
 import 'app_shell.dart';
 import 'calon_petani.dart';
@@ -349,6 +350,39 @@ class EnvScopedHost extends StatelessWidget {
       );
 }
 
+/// Folder lampiran yang masih dirujuk draft akuisisi tersimpan.
+///
+/// Dulu fungsi ini ada di dalam halaman sebagai `_liveIds`. Dinaikkan ke top-level supaya bisa
+/// diuji langsung dan supaya aturan "folder mana yang boleh dihapus" terbaca jelas.
+///
+/// PENTING: daftar ini TIDAK memuat folder milik bundel — lihat [bundleEvidenceIds]. Pemanggil
+/// harus menggabungkan keduanya, kalau tidak lampiran yang sudah pindah ke bundel akan dihapus
+/// sebelum sempat diunggah saat "Ajukan bundel" (doc 208 §M2/M3/M4).
+Set<String> acquisitionLiveIds(List<AcquisitionDraft> drafts, List<CalonPetani> calon) => {
+  for (final d in drafts) if (d.clientSubmissionId.isNotEmpty) d.clientSubmissionId,
+  for (final c in calon) c.id,
+};
+
+/// Folder lampiran yang masih dirujuk bundel yang belum terkirim.
+///
+/// Bundel LOKAL/ditolak masih menyimpan lampiran di HP (belum pernah diunggah), jadi folder-folder
+/// itu harus tetap dianggap hidup sampai bundel benar-benar terkirim. Setelah terkirim
+/// (`MENUNGGU_ACC`), isinya sudah ada di server — rujukan lokalnya boleh dilepas.
+Set<String> bundleEvidenceIds(List<KebunBundle> bundles) => {
+  for (final b in bundles)
+    if (b.status != BundleStatus.menungguAcc) ...[
+      ...b.evidenceDirs,
+      // Evidence milik bundel sendiri disimpan di folder id bundel (mis. saat Monev diisi dari hub
+      // bundel). Dulu ini tidak pernah disebut, jadi serap Monev/GAP pun kehilangan filenya.
+      b.localId,
+    ],
+};
+
+/// Semua folder lampiran yang tidak boleh dibersihkan.
+Set<String> liveEvidenceIds(List<AcquisitionDraft> drafts, List<CalonPetani> calon,
+        List<KebunBundle> bundles) =>
+    {...acquisitionLiveIds(drafts, calon), ...bundleEvidenceIds(bundles)};
+
 class AcquisitionDraftPage extends StatefulWidget {
   const AcquisitionDraftPage({
     super.key, required this.owner, required this.store,
@@ -518,7 +552,15 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
       }
       // Hanya setelah baca sukses: buang folder lampiran yatim (draft baru
       // yang tak pernah disimpan / sisa hapus yang gagal).
-      widget.evidenceStore.removeOrphans(_liveIds(_drafts, _calon)).catchError((_) {});
+      // Bundel yang belum terkirim ikut menyebut foldernya — kalau tidak, lampiran yang sudah
+      // pindah ke bundel terhapus sebelum sempat diunggah saat "Ajukan bundel".
+      List<KebunBundle> bundles = const [];
+      if (u != null) {
+        try {
+          bundles = await BundleStore(store: widget.store, userId: u.id).load();
+        } catch (_) { /* tanpa daftar bundel: tetap bersihkan yang jelas yatim */ }
+      }
+      widget.evidenceStore.removeOrphans(_liveIds(_drafts, _calon, bundles)).catchError((_) {});
     } catch (_) {
       if (mounted && widget.owner == owner) _message = 'Draft tidak bisa dibaca di perangkat ini';
     } finally {
@@ -729,11 +771,10 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
   void _preview(EvidenceFile f, {required bool petani}) => showEvidencePreview(context, f,
       widget.evidenceStore.read(petani ? _cpId : _draftId, f).catchError((_) => null));
 
-  /// Folder lampiran yang masih dirujuk draft tersimpan.
-  static Set<String> _liveIds(List<AcquisitionDraft> drafts, List<CalonPetani> calon) => {
-    for (final d in drafts) if (d.clientSubmissionId.isNotEmpty) d.clientSubmissionId,
-    for (final c in calon) c.id,
-  };
+  /// Folder lampiran yang masih dirujuk draft & bundel tersimpan.
+  static Set<String> _liveIds(List<AcquisitionDraft> drafts, List<CalonPetani> calon,
+          [List<KebunBundle> bundles = const []]) =>
+      liveEvidenceIds(drafts, calon, bundles);
 
   Future<void> _deleteDraft() async {
     final i = _activeIndex;
@@ -821,14 +862,38 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     final cp = d.petaniMode == 'baru' ? _calon.where((c) => c.id == d.calonPetaniId).firstOrNull : null;
     final now = DateTime.now().toUtc().toIso8601String();
     // Akuisisi disusun dengan penyusun payload yang SAMA dengan jalur biasa; evidence belum
-    // di-upload (bundel harus bisa dibuat offline), jadi ditandai LOCAL_ONLY seperti perilaku
-    // `_evJson` saat attachment belum ada.
-    final acq = acquisitionPayload(d, cp, const {}, user: u,
+    // di-upload (bundel harus bisa dibuat offline). Supaya tidak hilang, tiap file dicatat di bundel
+    // dan diberi placeholder yang nanti ditukar jadi id server saat "Ajukan bundel" (doc 208 §M2).
+    final localId = '$bundleIdPrefix${newClientSubmissionId()}';
+    final kerangka = newBundle(
+      localId: localId,
+      acquisition: const {},
+      now: now,
+      // Folder evidence draft ini diserahkan ke bundel. Draft-nya dihapus di bawah, jadi tanpa
+      // rujukan ini `removeOrphans` akan menghapus foto kebun sebelum sempat diunggah.
+      evidenceDirs: [if (d.clientSubmissionId.isNotEmpty) d.clientSubmissionId, if (cp != null) cp.id],
+    );
+    final ph = <String, int>{
+      ...bundleAttachFiles(kerangka, d.clientSubmissionId, d.evidence),
+      // Dokumen petani (KTP/KK/foto) SENGAJA tidak diberi placeholder: `evidenceUploadAllowed`
+      // menolaknya untuk `attachments` (doc 213 — jalurnya `petani_dokumen_files`, belum dipakai).
+      // Kalau tetap diberi, placeholder negatif lolos ke rv1_promote.js:199 dan bundel ditolak
+      // dengan "ID lampiran tidak valid".
+      if (cp != null)
+        ...bundleAttachFiles(kerangka, cp.id, cp.dokumen.where(evidenceUploadAllowed)),
+    };
+    final up = {
+      for (final f in [...d.evidence, if (cp != null) ...cp.dokumen])
+        if (ph.containsKey(f.id)) f.id: {'id': ph[f.id]},
+    };
+    final acq = acquisitionPayload(d, cp, up, user: u,
         overlap: overlapJson(polygonOverlaps(d.polygon, _neighbors)));
     final b = newBundle(
-      localId: '$bundleIdPrefix${newClientSubmissionId()}',
+      localId: localId,
       acquisition: acq,
       now: now,
+      evidenceDirs: kerangka.evidenceDirs,
+      attachmentMeta: kerangka.attachmentMeta,
     );
     await BundleStore(store: widget.store, userId: u.id).put(b);
     // Draft akuisisi dihapus: isinya sudah pindah ke bundel, dan draft akuisisi yatim akan

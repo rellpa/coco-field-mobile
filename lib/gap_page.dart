@@ -133,7 +133,8 @@ class _GapPageState extends State<GapPage> {
         }
       }
       // Baca sukses → buang folder evidence GAP yang tidak dirujuk draft mana pun.
-      widget.evidenceStore.removeOrphans({for (final d in _drafts) d.id}).catchError((_) {});
+      // Bundel yang belum terkirim ikut menyebut foldernya (doc 208 §M3).
+      widget.evidenceStore.removeOrphans(await _gapLiveIds()).catchError((_) {});
     } catch (e) {
       if (mounted) setState(() => _error = 'Paket GAP tidak bisa dibaca: $e');
     }
@@ -291,6 +292,11 @@ class _GapPageState extends State<GapPage> {
         setState(() { _message = 'Bundle kebun ini tidak ditemukan di HP'; _busy = false; });
         return;
       }
+      // Foto GAP: dicatat di bundel + diberi placeholder, sama seperti modul lain. Dulu `evidence`
+      // tidak ikut sama sekali, jadi begitu draft GAP dihapus setelah diserap, foldernya jadi yatim
+      // dan `removeOrphans` menghapus filenya dari HP (doc 208 §M3).
+      final ph = bundleAttachFiles(b, d.id, d.evidence, store: 'evidence_gap');
+      final up = {for (final f in d.evidence) if (ph.containsKey(f.id)) f.id: {'id': ph[f.id]}};
       bundleAbsorbGap(b, {
         'kind': 'GAP',
         'client_submission_id': d.id,
@@ -303,7 +309,11 @@ class _GapPageState extends State<GapPage> {
         'notes': d.notes,
         'geo_check': ?d.geo,
         'answers': [for (final e in d.answers.entries) {'parameter_id': e.key, 'rubric_id': e.value}],
+        'evidence': [for (final f in d.evidence) evJson(f, up[f.id])],
       }, now: DateTime.now().toUtc().toIso8601String());
+      // Folder draft GAP diserahkan ke bundel. Setelah serap, draft GAP dihapus dari daftar, jadi
+      // tanpa rujukan ini `removeOrphans` menghapus foto GAP padahal bundelnya belum terkirim.
+      if (!b.evidenceDirs.contains(d.id)) b.evidenceDirs.add(d.id);
       await bs.put(b);
       widget.onBundleAbsorbed?.call(b.localId);
       if (keepOpen) {
@@ -329,6 +339,19 @@ class _GapPageState extends State<GapPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Folder evidence yang masih dipakai: draft GAP + bundel yang belum terkirim (doc 208 §M3).
+  ///
+  /// `drafts` bisa diberikan eksplisit: saat hapus, daftar yang sudah diperbarui dipakai sebelum
+  /// `setState`, supaya folder draft yang baru dihapus benar-benar ikut dibersihkan.
+  Future<Set<String>> _gapLiveIds([List<GapDraft>? drafts]) async {
+    final ids = {for (final d in drafts ?? _drafts) d.id};
+    try {
+      final all = await BundleStore(store: widget.store, userId: widget.userId ?? 0).load();
+      ids.addAll(bundleEvidenceIds(all));
+    } catch (_) { /* tanpa daftar bundel: tetap bersihkan yang jelas yatim */ }
+    return ids;
   }
 
   Future<void> _save() async {
@@ -409,8 +432,7 @@ class _GapPageState extends State<GapPage> {
       if (mounted) setState(() => _message = 'Gagal menghapus: $e');
       return;
     }
-    widget.evidenceStore.removeOrphans({for (final x in next) x.id}).catchError((_) {});
-    // Bagian GAP di bundel ikut dihapus: itu satu-satunya GAP untuk kunjungan ini.
+    widget.evidenceStore.removeOrphans(await _gapLiveIds(next)).catchError((_) {});
     if (bundle != null) {
       bundleRemoveSection(bundle, 'gap');
       await BundleStore(store: widget.store, userId: widget.userId ?? 0).put(bundle);

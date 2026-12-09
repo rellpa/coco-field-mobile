@@ -283,7 +283,7 @@ Future<OutboxEntry> submitToServer(NocoApi api, {required String id, required St
 /// disetujui: tetap di HP, payload hanya membawa metadata (tanpa file).
 bool evidenceUploadAllowed(EvidenceFile f) => !docPetaniCategories.contains(f.category);
 
-Map<String, dynamic> _evJson(EvidenceFile f, Map<String, dynamic>? att) => {
+Map<String, dynamic> evJson(EvidenceFile f, Map<String, dynamic>? att) => {
   ...f.toJson(),
   if (att != null) 'attachment_id': att['id'],
   if (att == null) 'upload': 'LOCAL_ONLY',
@@ -300,7 +300,7 @@ Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
   'petani': d.petaniMode == 'baru' && cp != null
       ? {'mode': 'BARU', 'calon_id': cp.id, 'nama': cp.nama, 'hp': cp.hp, 'nik': cp.nik, 'jk': cp.jk,
           'kampung_id': cp.kampungId, 'kampung': cp.kampung, 'kampung_dari_gps': cp.kampungDariGps,
-          'dokumen': [for (final f in cp.dokumen) _evJson(f, uploaded[f.id])]}
+          'dokumen': [for (final f in cp.dokumen) evJson(f, uploaded[f.id])]}
       : {'mode': 'SIDX', 'beneficiary_id': d.petaniId, 'nama': d.petani},
   'kebun': {
     'kampung_id': d.kampungId, 'kampung': d.kampung, 'tahun_tanam': d.tahun,
@@ -311,7 +311,7 @@ Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
     // Overlap dengan kebun lain saat digambar di HP → perlu review (tidak memblokir).
     if (overlap.isNotEmpty) 'overlap': overlap,
   },
-  'evidence': [for (final f in d.evidence) _evJson(f, uploaded[f.id])],
+  'evidence': [for (final f in d.evidence) evJson(f, uploaded[f.id])],
   'submitted_by': {'id': user.id, 'username': user.username},
   'app': appMeta(),
   // Lokasi pengisi saat simpan (validasi kehadiran oleh coordinator).
@@ -333,7 +333,7 @@ Map<String, dynamic> gapPayload(GapDraft d, GapPackage pkg, Map<String, Map<Stri
     'geo_check': ?d.geo,
     'answers': [for (final e in d.answers.entries) {'parameter_id': e.key, 'rubric_id': e.value}],
     'preview': {'answered': pv.answered, 'expected': pv.expected, 'final_score_hp': pv.finalScore},
-    'evidence': [for (final f in d.evidence) _evJson(f, uploaded[f.id])],
+    'evidence': [for (final f in d.evidence) evJson(f, uploaded[f.id])],
     'submitted_by': {'id': user.id, 'username': user.username},
     'app': appMeta(),
   };

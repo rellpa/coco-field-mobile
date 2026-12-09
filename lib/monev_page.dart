@@ -304,10 +304,19 @@ class _MonevPageState extends State<MonevPage> {
     final bs = BundleStore(store: widget.store, userId: uid);
     final b = await bs.get(d.kebunId);
     if (b == null) return 'Bundle kebun ini tidak ditemukan di HP';
-    // Evidence bundel di-upload saat Ajukan bundel (butuh jaringan); di sini cukup tanpa attachment
+    // Unggah baru terjadi saat "Ajukan bundel" (butuh jaringan); di sini cukup tanpa attachment
     // supaya tetap jalan offline — tujuan fiturnya justru mencatat saat tidak ada sinyal.
-    final payload = d.payload(const {}, userId: uid, username: widget.user.username);
+    //
+    // Tapi "tanpa attachment" tidak boleh berarti "lampiran hilang": tiap file dicatat di bundel
+    // dan diberi placeholder, lalu placeholder itu dipakai di payload. Tanpa ini `lampiran` selalu
+    // `[]` dan foto modul tidak pernah sampai ke server (doc 208 §M2).
+    final ph = bundleAttachFiles(b, d.id, d.allFiles, store: 'evidence_monev');
+    final up = {for (final f in d.allFiles) if (ph.containsKey(f.id)) f.id: {'id': ph[f.id]}};
+    final payload = d.payload(up, userId: uid, username: widget.user.username);
     bundleAbsorbMonev(b, payload, now: DateTime.now().toUtc().toIso8601String());
+    // Folder draft Monev diserahkan ke bundel: kalau petugas nanti menghapus draft Monev dari HP,
+    // lampirannya tetap hidup sampai bundel terkirim.
+    if (!b.evidenceDirs.contains(d.id)) b.evidenceDirs.add(d.id);
     await bs.put(b);
     widget.onBundleAbsorbed?.call(b.localId);
     return null;
@@ -320,6 +329,16 @@ class _MonevPageState extends State<MonevPage> {
       d.error = err ?? '';
       await _ms.write(_drafts);
       if (mounted) setState(() {});
+    }
+  }
+
+  /// Folder lampiran milik bundel yang belum terkirim (doc 208 §M2/M3).
+  Future<Set<String>> _bundleDirsLive() async {
+    try {
+      final all = await BundleStore(store: widget.store, userId: widget.userId ?? widget.user.id).load();
+      return bundleEvidenceIds(all);
+    } catch (_) {
+      return <String>{};
     }
   }
 
@@ -415,7 +434,10 @@ class _MonevPageState extends State<MonevPage> {
     }
     _drafts = [for (final x in _drafts) if (x.id != d.id) x];
     await _ms.write(_drafts);
-    await widget.evidenceStore.removeOrphans({for (final x in _drafts) x.id});
+    await widget.evidenceStore.removeOrphans({
+      for (final x in _drafts) x.id,
+      ...await _bundleDirsLive(),
+    });
     setState(() => _msg = 'Draft dihapus');
   }
 

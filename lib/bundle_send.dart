@@ -9,6 +9,8 @@
 // Yaitu isi bagian ditaruh SEJAJAR dengan `sections`, bukan bersarang, karena itu bentuk yang sudah
 // dibaca p1c_monev.js (`p.gap`, `p.req`, ...). Tidak ada penerjemahan nama.
 import 'bundle_store.dart';
+import 'evidence.dart';
+import 'session.dart' show EvidenceRef;
 
 /// Bagian yang boleh ikut bundel, urut sesuai AVAIL Monev (bukan daftar baru).
 /// `gap` dipakai sebagai nama bagian meski di p1c ia dibaca dari `p.gap`.
@@ -167,6 +169,135 @@ KebunBundle bundleApplyReview(KebunBundle b, String reviewStatus, {required Stri
 //   GAP    : payload GAP  -> {version_no, scope, answers, note}      (p.gap)
 //   MONEV  : payload MONEV-> tiap bagian dipisah sesuai p.sections   (p.req, p.lp, ...)
 
+/// Nomor placeholder untuk lampiran yang belum terunggah.
+///
+/// Sengaja NEGATIF: id server selalu positif, jadi kalau ada placeholder yang lolos ke server,
+/// `p1c_monev.js` menolaknya (`'Daftar evidence tidak valid.'`) alih-alih menyimpan rujukan palsu.
+/// Tiap bundel mulai dari -1 supaya deterministik dan bisa diuji.
+int _placeholderStart(KebunBundle b) => -1;
+
+/// Daftar file yang perlu diunggah saat "Ajukan bundel": `(folder HP, metadata file)`.
+///
+/// `dir` adalah folder tempat byte-nya benar-benar ada (id draft/modul/bundel), bukan folder bundel.
+List<EvidenceRef> bundleUploadRefs(KebunBundle b) => [
+      for (final m in b.attachmentMeta)
+        if (m['dir'] is String && m['file'] is Map)
+          (m['dir'] as String, EvidenceFile.fromJson(m['file'])),
+    ].where((r) => r.$2 != null).map((r) => (r.$1, r.$2!)).toList();
+
+/// Daftar file per ruang lampiran: `{'evidence': [...], 'evidence_monev': [...], ...}`.
+///
+/// Tiap halaman menyimpan lampiran di folder berbeda (`AppDirEvidenceStore(folder:)`), dan
+/// `uploadAll` membaca dari SATU store. Jadi pengunggahan bundel harus dikelompokkan per ruang.
+Map<String, List<EvidenceRef>> bundleUploadRefsByStore(KebunBundle b) {
+  final out = <String, List<EvidenceRef>>{};
+  for (final m in b.attachmentMeta) {
+    final dir = m['dir'];
+    final file = EvidenceFile.fromJson(m['file']);
+    if (dir is! String || file == null) continue;
+    final store = m['store'] is String ? m['store'] as String : 'evidence';
+    (out[store] ??= []).add((dir, file));
+  }
+  return out;
+}
+
+/// Catat lampiran yang diserap ke bundel, lalu kembalikan peta `id file -> placeholder` untuk
+/// disisipkan ke payload bagian.
+///
+/// `dir` = folder HP asal byte (mis. `clientSubmissionId` draft modul). `files` = file yang dirujuk
+/// payload bagian tersebut. Placeholder yang sama dipakai ulang kalau file sudah pernah dicatat,
+/// supaya serap berulang tidak menumpuk metadata.
+///
+/// `store` = nama ruang lampiran pemilik file (`evidence` untuk akuisisi, `evidence_monev`,
+/// `evidence_gap`). Tiap halaman memakai folder berbeda, jadi tanpa ini saat Ajukan kita membaca
+/// folder yang salah dan file dianggap hilang.
+Map<String, int> bundleAttachFiles(KebunBundle b, String dir, Iterable<EvidenceFile> files,
+    {String store = 'evidence'}) {
+  final out = <String, int>{};
+  // Mulai dari satu di bawah placeholder terkecil yang sudah dipakai, supaya tidak pernah bentrok.
+  var next = _placeholderStart(b);
+  for (final m in b.attachmentMeta) {
+    final p = m['p'];
+    if (p is int && p <= next) next = p - 1;
+  }
+  for (final f in files) {
+    final sudah = b.attachmentMeta.where((m) => m['file'] is Map && (m['file'] as Map)['id'] == f.id).firstOrNull;
+    if (sudah != null && sudah['p'] is int) {
+      out[f.id] = sudah['p'] as int;
+      continue;
+    }
+    final p = next--;
+    b.attachmentMeta.add({'p': p, 'dir': dir, 'store': store, 'file': f.toJson()});
+    out[f.id] = p;
+  }
+  return out;
+}
+
+/// Tukar placeholder dengan id server di seluruh payload bundel.
+///
+/// Dipanggil setelah unggah berhasil, tepat sebelum `submit`. Angka negatif yang tidak ada padanannya
+/// dibiarkan — server akan menolaknya, dan itu memang yang diinginkan: lebih baik ditolak jelas
+/// daripada tersimpan sebagai lampiran palsu.
+Map<String, dynamic> bundleResolveAttachments(Map<String, dynamic> payload, Map<int, int> byPlaceholder) {
+  Object? walk(Object? v) {
+    if (v is List) return [for (final x in v) walk(x)];
+    if (v is Map) return {for (final e in v.entries) '${e.key}': walk(e.value)};
+    if (v is int && v < 0 && byPlaceholder.containsKey(v)) return byPlaceholder[v];
+    return v;
+  }
+
+  return walk(payload) as Map<String, dynamic>;
+}
+
+/// Unggah semua lampiran bundel, kembalikan peta `placeholder -> id server`.
+///
+/// `upload(refs, store)` disuntikkan supaya jalur ini bisa diuji tanpa jaringan. Home memakai
+/// `SubmitService.uploadAll` dengan `AppDirEvidenceStore(folder: store)`.
+///
+/// Kalau salah satu unggahan gagal, exception-nya dibiarkan naik: bundel TIDAK boleh terkirim tanpa
+/// lampiran.
+Future<Map<int, int>> bundleUploadAll(
+  KebunBundle b, {
+  required Future<Map<String, Map<String, dynamic>>> Function(List<EvidenceRef> refs, String store) upload,
+}) async {
+  final byPlaceholder = <int, int>{};
+  for (final e in bundleUploadRefsByStore(b).entries) {
+    final up = await upload(e.value, e.key);
+    for (final m in b.attachmentMeta) {
+      final p = m['p'], f = m['file'];
+      if (p is! int || f is! Map) continue;
+      final att = up[f['id']];
+      if (att != null && att['id'] is int) byPlaceholder[p] = att['id'] as int;
+    }
+  }
+  return byPlaceholder;
+}
+
+/// Buang metadata lampiran yang sudah TIDAK dirujuk payload bundel mana pun.
+///
+/// Dipanggil setelah bagian dihapus (`bundleRemoveSection`) atau setelah serap ulang. Tanpa ini,
+/// file milik bagian yang sudah dibuang tetap diunggah saat Ajukan dan jadi lampiran yatim di server.
+void bundlePruneAttachments(KebunBundle b) {
+  final dipakai = <int>{};
+  void walk(Object? v) {
+    if (v is List) {
+      for (final x in v) {
+        walk(x);
+      }
+    } else if (v is Map) {
+      for (final x in v.values) {
+        walk(x);
+      }
+    } else if (v is int && v < 0) {
+      dipakai.add(v);
+    }
+  }
+
+  walk(b.acquisition);
+  walk(b.sections);
+  b.attachmentMeta.removeWhere((m) => m['p'] is int && !dipakai.contains(m['p'] as int));
+}
+
 /// Serap payload GAP ke bundel. Mengembalikan bundel yang sudah diubah.
 ///
 /// `version_no` & `scope` diambil dari payload GAP apa adanya, karena p1c_monev.js membacanya dari
@@ -185,6 +316,12 @@ KebunBundle bundleAbsorbGap(KebunBundle b, Map<String, dynamic> gapPayload, {req
     'scope': gapPayload['scope_code'],
     'answers': answers,
     'note': '${gapPayload['notes'] ?? ''}'.trim(),
+    // Foto GAP ikut dicatat. p1c_monev.js memang belum membaca `gap.evidence`, jadi server tidak
+    // menolaknya dan id-nya tetap tersimpan di `payload_original` untuk audit. Yang penting: rujukan
+    // ke file di HP tidak hilang, jadi tidak dihapus `removeOrphans` sebelum bundel terkirim
+    // (doc 208 §M3 — dulu bagian ini dibuang total).
+    if (gapPayload['evidence'] is List && (gapPayload['evidence'] as List).isNotEmpty)
+      'evidence': gapPayload['evidence'],
   };
   b.updatedAt = now;
   return b;
@@ -203,6 +340,8 @@ bool bundleRemoveSection(KebunBundle b, String key) {
   // seperti baru dibuat dan tidak muncul sebagai "kunjungan kosong bertanggal".
   final masihAda = [for (final k in bundleSectionKeys) if (b.sections.containsKey(k)) k];
   if (masihAda.isEmpty) b.sections.remove('_tanggal_monev');
+  // Lampiran milik bagian yang baru dibuang tidak boleh ikut terunggah saat Ajukan.
+  bundlePruneAttachments(b);
   b.updatedAt = DateTime.now().toUtc().toIso8601String();
   return had;
 }

@@ -10,6 +10,7 @@ import 'bundle_hub.dart';
 import 'bundle_store.dart';
 import 'data_page.dart';
 import 'demo_ui.dart' show DemoPill;
+import 'evidence.dart' show AppDirEvidenceStore;
 import 'dop.dart' show DopAction, DopStore, DopTask, dopActLabel, dopActionPair, dopFlushQueue, dopFmtDay, dopLevel;
 import 'dop_page.dart';
 import 'dop_task_sheet.dart' show showDopTaskSheet, dopTaskCommand;
@@ -1310,9 +1311,19 @@ class _HomePageState extends State<HomePage> {
     if (ok != true || !mounted) return null; // dibatalkan user, bukan kegagalan
     try {
       final cid = bundleClientId(b);
-      await svc.submit(id: cid, kind: 'BUNDLE',
-          payload: bundlePayload(b, clientSubmissionId: cid, userId: u.id,
-              username: u.username, app: appMeta()),
+      // Urutan wajib: unggah berkas → tukar placeholder jadi id server → susun payload → kirim
+      // (doc 205). Dulu jalur ini langsung create, jadi semua `attachment_id` tetap null/LOCAL_ONLY
+      // dan lampiran petugas tidak pernah sampai ke NocoBase (doc 208 §M4).
+      //
+      // Kalau unggah gagal (offline/putus), bundel TIDAK dikirim dan tetap LOKAL — lebih baik
+      // petugas mencoba lagi daripada bundel masuk tanpa lampiran.
+      final byPlaceholder = await bundleUploadAll(b,
+          upload: (refs, store) => svc.uploadAll(refs, AppDirEvidenceStore(folder: store)));
+      final payload = bundleResolveAttachments(
+        bundlePayload(b, clientSubmissionId: cid, userId: u.id, username: u.username, app: appMeta()),
+        byPlaceholder,
+      );
+      await svc.submit(id: cid, kind: 'BUNDLE', payload: payload,
           capturedAt: DateTime.now().toUtc().toIso8601String());
       bundleMarkSubmitted(b, cid, now: DateTime.now().toUtc().toIso8601String());
       // Server SUDAH menerima pengajuan di titik ini. Menandai bundle terkirim di HP adalah
