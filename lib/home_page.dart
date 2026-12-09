@@ -18,7 +18,7 @@ import 'gap.dart';
 import 'gap_page.dart';
 import 'install_prompt.dart';
 import 'kebun_map_page.dart';
-import 'monev.dart' show monevKebunFrom;
+import 'monev.dart' show monevKebunFrom, MonevStore;
 import 'monev_page.dart';
 import 'offline_map.dart';
 import 'main.dart' show AcquisitionDraft, AcquisitionDraftPage, DraftStore;
@@ -193,11 +193,15 @@ String _two(int v) => v.toString().padLeft(2, '0');
 
 String timeLabel(DateTime? t, DateTime now) {
   if (t == null) return 'Waktu tidak tercatat';
-  final d = DateTime(t.year, t.month, t.day), n = DateTime(now.year, now.month, now.day);
-  final hm = '${_two(t.hour)}.${_two(t.minute)}';
+  // Semua waktu tersimpan sebagai UTC (ISO). Kartu pengajuan dulu menampilkan jam UTC apa adanya,
+  // jadi 08:44 WITA terbaca 00:44 (laporan owner 2026-11-23). Header status & halaman Akun sudah
+  // benar karena memakai `.toLocal()`; helper ini yang belum.
+  final l = t.toLocal(), ln = now.toLocal();
+  final d = DateTime(l.year, l.month, l.day), n = DateTime(ln.year, ln.month, ln.day);
+  final hm = '${_two(l.hour)}.${_two(l.minute)}';
   if (d == n) return 'Hari ini $hm';
   if (d == n.subtract(const Duration(days: 1))) return 'Kemarin $hm';
-  return '${t.day} ${_bulan3[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
+  return '${l.day} ${_bulan3[l.month - 1]}${l.year == ln.year ? '' : ' ${l.year}'}';
 }
 
 String dayGroup(DateTime? t, DateTime now) {
@@ -633,6 +637,10 @@ class _HomePageState extends State<HomePage> {
                   Navigator.pop(context);
                   cont();
                 },
+          // Hapus hanya untuk yang MASIH draft/gagal — kiriman yang sudah masuk server bukan milik HP
+          // lagi (owner 2026-11-19: "yang statusnya sudah menunggu review tidak bisa dihapus").
+          // Halaman detail ditutup oleh tombolnya sendiri setelah penghapusan selesai.
+          onDelete: edit ? () => _deleteItem(i) : null,
         ),
       ),
     );
@@ -1201,11 +1209,81 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// Buka kebun bundel: langsung ke Monev (di situ semua bagian dikumpulkan per kunjungan).
-  Future<void> _openBundle(KebunBundle b) async {
+  /// Hapus satu baris pengajuan dari HP.
+  ///
+  /// Bug owner 2026-11-23: menekan hapus pada draft pengajuan hanya membawa petugas kembali ke
+  /// beranda tanpa menghapus apa pun — karena halaman detail memang tidak punya jalur hapus, dan
+  /// tombol hapus yang ada di form hanya berlaku untuk modul/bundel. Di sini ketiga jenis baris
+  /// (akuisisi, GAP, bundel) dihapus dari simpanan HP sesuai jenisnya, setelah konfirmasi.
+  Future<void> _deleteItem(HomeItem i) async {
     final u = widget.user;
-    if (u == null) return;
-    await _openMonev(kebunId: b.localId);
+    final label = i.bundleId != null ? 'kunjungan bundel' : (i.gap ? 'assessment GAP' : 'draft akuisisi');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Hapus $label ini?'),
+        content: Text('"${i.title}" dihapus dari perangkat. Tidak bisa dibatalkan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+          TextButton(
+            key: const Key('itemConfirmDelete'),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      if (i.bundleId != null) {
+        // Bundel: seluruh kunjungan (semua bagian + evidence modul) hilang dari HP.
+        if (u != null) await BundleStore(store: widget.store, userId: u.id).remove(i.bundleId!);
+        // Draft modul yang menumpang pada bundel ini ikut dibuang supaya tidak jadi yatim.
+        final ms = u == null ? null : MonevStore(widget.store, u.id);
+        if (ms != null) {
+          final keep = [
+            for (final d in await ms.read())
+              if (d.kebunId != i.bundleId) d,
+          ];
+          await ms.write(keep);
+        }
+      } else if (i.gap) {
+        final raw = await widget.store.read('gap:${widget.owner}');
+        final next = [for (final d in decodeGapDrafts(raw)) if (d.id != i.id) d];
+        await widget.store.write('gap:${widget.owner}', encodeGapDrafts(next));
+      } else {
+        // Akuisisi: buang berdasarkan indeks draft (id `draft<i>` dipakai untuk draft yang belum
+        // punya `clientSubmissionId`, jadi membandingkan id saja tidak cukup).
+        final idx = i.draftIndex;
+        final next = [
+          for (var j = 0; j < _acq.length; j++)
+            if (j != idx) _acq[j],
+        ];
+        await widget.store.write(widget.owner, jsonEncode({
+          'drafts': [for (final x in next) x.toJson()],
+          'savedAt': DateTime.now().toUtc().toIso8601String(),
+        }));
+      }
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$label dihapus dari perangkat')),
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => _loadError = 'Gagal menghapus: $e');
+    }
+  }
+
+  /// Buka kebun bundel: HUB kunjungan, bukan Monev.
+  ///
+  /// Kenapa bukan Monev (bug owner 2026-11-23: "draft pengajuan gabisa kehapus, cuma dibawa ke
+  /// homepage"): membuka Monev untuk kebun bundel berarti petugas mendarat di form modul, dan satu-
+  /// satunya tombol "hapus" di situ hanya menghapus modul — bundelnya tetap ada, jadi kartunya tidak
+  /// pernah hilang. Hub juga satu-satunya tempat tombol "Hapus kunjungan ini" dan ringkasan bagian.
+  Future<void> _openBundle(KebunBundle b) async {
+    if (widget.user == null) return;
+    await _openBundleHub(b.localId);
   }
 
   /// Ajukan satu bundel: SATU kiriman kind BUNDLE (bukan per bagian).
@@ -2308,6 +2386,7 @@ class SubmissionDetailPage extends StatelessWidget {
     required this.account,
     this.onContinue,
     this.onView,
+    this.onDelete,
     this.now,
     this.reviewNote = '',
   });
@@ -2315,6 +2394,11 @@ class SubmissionDetailPage extends StatelessWidget {
   final String account;
   final VoidCallback? onContinue;
   final VoidCallback? onView;
+
+  /// Hapus draft ini dari perangkat. Null = tidak bisa dihapus dari layar ini (sudah terkirim /
+  /// sedang direview). Owner 2026-11-23: dari halaman ini tombol hapus dulu hanya membawa petugas
+  /// kembali ke beranda tanpa menghapus apa pun.
+  final Future<void> Function()? onDelete;
   final DateTime? now;
 
   /// Alasan/keterangan reviewer (`review_note`) — ditampilkan saat kiriman ditolak.
@@ -2527,7 +2611,7 @@ class SubmissionDetailPage extends StatelessWidget {
           ),
         ],
       ),
-      bottomNavigationBar: onContinue == null && onView == null
+      bottomNavigationBar: onContinue == null && onView == null && onDelete == null
           ? null
           : SafeArea(
               child: Container(
@@ -2536,18 +2620,38 @@ class SubmissionDetailPage extends StatelessWidget {
                   color: Colors.white,
                   border: Border(top: BorderSide(color: KC.border2)),
                 ),
-                child: onContinue != null
-                    ? FilledButton.icon(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onContinue != null)
+                      FilledButton.icon(
                         key: const Key('detailContinue'),
                         onPressed: onContinue,
                         icon: Icon(i.st == SubSt.fail ? Icons.send_outlined : Icons.edit_outlined, size: 18),
                         label: Text(i.st == SubSt.fail ? 'Buka & kirim ulang' : 'Lanjutkan isi'),
                       )
-                    : OutlinedButton(
+                    else if (onView != null)
+                      OutlinedButton(
                         key: const Key('detailView'),
                         onPressed: onView,
                         child: const Text('Lihat isi lengkap'),
                       ),
+                    if (onDelete != null) ...[
+                      const SizedBox(height: 6),
+                      TextButton.icon(
+                        key: const Key('detailDelete'),
+                        onPressed: () async {
+                          final nav = Navigator.of(context);
+                          await onDelete!();
+                          if (nav.mounted) nav.pop();
+                        },
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('Hapus draft ini dari perangkat'),
+                        style: TextButton.styleFrom(foregroundColor: KC.error),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
     );

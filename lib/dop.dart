@@ -272,7 +272,7 @@ class DopAction {
     'task_code': taskCode,
     if (kind == 'DOP_DONE') ...{
       'catatan_hasil': text,
-      'lampiran': [for (final e in evidence) uploaded[e.id]!['id']],
+      'lampiran': [for (final e in evidence) ?uploaded[e.id]?['id']],
       'done_at': at,
       'geo_check': ?geo,
     } else

@@ -293,7 +293,11 @@ class MonevDraft {
       if (on.contains('lp')) 'lp': lp.payload(uploaded),
       if (on.contains('lt')) 'lt': lt.payload(uploaded),
       if (on.contains('vt')) 'vt': vt.payload(uploaded),
-      'lampiran': [for (final e in evidence) uploaded[e.id]!['id']],
+      // `?` — penyerapan ke bundel memanggil payload ini dengan peta kosong (evidence baru
+      // di-upload saat "Ajukan bundel"). Dulu `uploaded[e.id]!` meledak di situ sehingga
+      // "Simpan & kembali" gagal dengan "Null check operator used on a null value" dan isian
+      // modul tidak pernah tersimpan (laporan owner 2026-11-23).
+      'lampiran': [for (final e in evidence) ?uploaded[e.id]?['id']],
       'submitted_by': {'id': userId, 'username': username},
       'app': appMeta(),
     };

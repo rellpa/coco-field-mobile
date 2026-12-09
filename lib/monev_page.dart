@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'doc_slots.dart';
@@ -106,6 +108,7 @@ class _MonevPageState extends State<MonevPage> {
     // Pesan "kebun ini tidak bisa dibuka" harus bertahan: `_refresh()` membersihkan `_err` miliknya
     // sendiri, jadi tanpa ini alasan penolakan hilang dan user hanya melihat daftar kosong.
     var targetErr = '';
+    if (wants) await _prefetchMaster();
     if (widget.task != null && mounted) {
       // Wrapper: modul selesai → tutup pembungkus, pemanggil (hub / Peta kebun) terlihat lagi.
       final r = await _draftFor(widget.task!.kebunId, widget.task!.date, widget.task!.sections);
@@ -241,6 +244,31 @@ class _MonevPageState extends State<MonevPage> {
     }
   }
 
+  /// Unduh master SEBELUM form dibuka, dengan batas waktu keras.
+  ///
+  /// Kenapa: `_init` sengaja membuka form dulu lalu memperbarui master "di latar belakang". Saat
+  /// tidak ada sinyal, form terlanjur terbuka dengan `_master == null` sehingga tombol simpan
+  /// menolak dengan "Data master belum terunduh" — padahal master SUDAH ada di HP dari kunjungan
+  /// sebelumnya (laporan owner 2026-11-23: "padahal statusnya udah semua, peta offline juga udah").
+  /// Jadi: coba baca dari HP dulu (selalu berhasil, tanpa jaringan), lalu coba segarkan dari server
+  /// dengan tenggat — lewat tenggat, pakai yang ada di HP dan form tetap terbuka.
+  Future<void> _prefetchMaster() async {
+    if (_master != null) return;
+    final api = widget.api;
+    if (api == null || _busy) return;
+    final fromHp = await _ms.readMaster();
+    if (fromHp != null && mounted) setState(() => _master = fromHp);
+    try {
+      final m = await fetchMonevMaster(api, widget.user.id, now: _now).timeout(const Duration(seconds: 12));
+      final x = await fetchExtMaster(api).timeout(const Duration(seconds: 12));
+      await _ms.writeMaster(m);
+      await _ms.writeExt(x);
+      if (mounted) setState(() { _master = m; _ext = x; });
+    } catch (_) {
+      // Tanpa sinyal / server lambat: master dari HP (bila ada) tetap dipakai.
+    }
+  }
+
   /// Kirim satu draft. null = diterima; pesan = ditolak server. Offline/401 dilempar.
   ///
   /// Kebun bundel (belum ada di server) tidak dikirim: bagiannya diserap ke bundel dan ikut
@@ -295,11 +323,32 @@ class _MonevPageState extends State<MonevPage> {
     }
   }
 
+  /// Simpan isian ke HP diam-diam (dipanggil form setiap field berubah).
+  ///
+  /// Tanpa GPS dan tanpa jaringan — murni tulis draft supaya isian tidak pernah hilang walau
+  /// aplikasi ditutup paksa. Tidak menyentuh bundel; penyerapan tetap lewat `_save`/`_send`
+  /// supaya ceklis hub dan kiriman hanya berubah saat petugas memang menyimpan.
+  Future<void> _autosaveHp(MonevDraft d) async {
+    d.at = _now.toUtc().toIso8601String();
+    _drafts = [d, for (final x in _drafts) if (x.id != d.id) x];
+    await _ms.write(_drafts);
+  }
+
   Future<void> _save(MonevDraft d) async {
     d.at = _now.toUtc().toIso8601String();
     // Cek lokasi vs batas kebun: hanya ditandai untuk review, tidak menghalangi.
+    //
+    // Diberi tenggat: dulu `captureGeo` bisa menggantung (GPS belum fix / prompt izin tidak
+    // dijawab) sehingga `_busy` di form tetap true dan layar terlihat "load terus" (laporan owner
+    // 2026-11-23). Lokasi hanya penanda review, jadi lebih baik dilewati daripada mengunci simpan.
     if (d.state != 'SENT') {
-      d.geo = mergeGeo(d.geo, await captureGeo(widget.location, widget.store, widget.user.id, [d.kebunId], now: () => _now));
+      try {
+        final g = await captureGeo(widget.location, widget.store, widget.user.id, [d.kebunId], now: () => _now)
+            .timeout(const Duration(seconds: 35));
+        d.geo = mergeGeo(d.geo, g);
+      } catch (_) {
+        // Tanpa lokasi: draft tetap tersimpan, hanya tanpa penanda geo.
+      }
     }
     _drafts = [d, for (final x in _drafts) if (x.id != d.id) x];
     await _ms.write(_drafts);
@@ -431,6 +480,7 @@ class _MonevPageState extends State<MonevPage> {
       draft: d, kebun: k, master: _master, gap: widget.gap, today: _today, user: widget.user, ext: _ext, kx: kx, dev: dev,
       location: widget.location, mapTiles: widget.mapTiles, neighbors: _neighbors,
       picker: widget.picker, evidenceStore: widget.evidenceStore, onSave: _save,
+      onAutosave: _autosaveHp,
       onSubmit: widget.submit == null ? null : _submit, onDelete: _delete,
       deleteBlocker: delBlocker,
       // Modul tunggal: dari hub kunjungan, petugas sudah memilih satu modul.
@@ -597,7 +647,7 @@ class MonevForm extends StatefulWidget {
   const MonevForm({super.key, required this.draft, required this.kebun, required this.master, required this.gap,
       required this.today, required this.user, required this.picker, required this.evidenceStore, required this.onSave,
       required this.onSubmit, required this.onDelete, this.deleteBlocker, this.ext, this.kx, this.dev, this.location = const GeolocatorSource(),
-      this.mapTiles = true, this.neighbors = const [], this.only});
+      this.mapTiles = true, this.neighbors = const [], this.only, this.onAutosave});
   /// Modul tunggal yang dibuka (mis. `lt`). Bila diisi: hanya bagian ini yang ditampilkan, tanpa
   /// langkah "Umum", tanpa stepper, tanpa chip "Bagian yang diisi" — karena petugas sudah memilih
   /// modulnya di hub kunjungan (owner 2026-11-18).
@@ -622,6 +672,8 @@ class MonevForm extends StatefulWidget {
   final Future<void> Function(MonevDraft) onSave;
   final Future<String?> Function(MonevDraft)? onSubmit;
   final Future<void> Function(MonevDraft) onDelete;
+  /// Simpan diam-diam ke HP setiap kali isian berubah (tanpa GPS/jaringan). `null` = matikan.
+  final Future<void> Function(MonevDraft)? onAutosave;
   /// Alasan hapus draft dimatikan (`null` = boleh). Diisi untuk kebun bundel yang sudah masuk
   /// NocoBase: pengajuannya sudah ada di server, jadi menghapus di HP akan menyesatkan.
   final String? deleteBlocker;
@@ -633,6 +685,7 @@ class _MonevFormState extends State<MonevForm> {
   MonevDraft get d => widget.draft;
   bool _busy = false, _picking = false, _tried = false;
   String _msg = '', _serverErr = '';
+  Timer? _autosaveTimer;
 
   bool get _ro => d.state == 'SENT' || d.state == 'QUEUED';
   /// Draft dari versi GAP lama tetap boleh dikirim (doc 111 §3), selama paket versi itu masih ada di HP.
@@ -654,7 +707,45 @@ class _MonevFormState extends State<MonevForm> {
     _serverErr = d.state == 'REJECTED' ? d.error : '';
   }
 
-  void _set(VoidCallback f) => setState(() { f(); if (d.state == 'REJECTED') d.state = 'DRAFT'; });
+  @override
+  void dispose() {
+    // Perubahan terakhir yang masih di dalam debounce harus ikut tersimpan; kalau timer hanya
+    // dibatalkan, ketikan beberapa ratus milidetik terakhir hilang saat petugas menekan kembali.
+    if (_autosaveTimer?.isActive ?? false) {
+      _autosaveTimer!.cancel();
+      final cb = widget.onAutosave;
+      if (cb != null && !_ro) cb(d);
+    }
+    super.dispose();
+  }
+
+  void _set(VoidCallback f) {
+    setState(() {
+      f();
+      if (d.state == 'REJECTED') d.state = 'DRAFT';
+    });
+    _autosave();
+  }
+
+  /// Simpan otomatis setiap perubahan isian (debounce 700 ms).
+  ///
+  /// Kenapa: `_set` dulu hanya `setState`, jadi isian modul baru ditulis ke HP saat tombol
+  /// "Simpan" ditekan. Petugas yang keluar aplikasi, aplikasi di-kill OS, atau menekan kembali
+  /// kehilangan semua isian dan harus mengulang dari nol — persis keluhan owner 2026-11-23
+  /// ("field-field di lubang tanam keulang terus"). Autosave menulis ke HP saja (tanpa jaringan,
+  /// tanpa GPS) supaya tidak memperlambat form.
+  void _autosave() {
+    final cb = widget.onAutosave;
+    if (cb == null || _ro) return;
+    _autosaveTimer?.cancel();
+    _autosaveTimer = Timer(const Duration(milliseconds: 700), () async {
+      try {
+        await cb(d);
+      } catch (_) {
+        // Autosave gagal tidak boleh mengganggu form; "Simpan" tetap jalur resmi.
+      }
+    });
+  }
 
   Future<void> _saveOnly() async {
     setState(() { _busy = true; _msg = 'Menyimpan & mengecek lokasi…'; });
