@@ -300,11 +300,21 @@ Map<String, dynamic> evJson(EvidenceFile f, Map<String, dynamic>? att) => {
 /// Dokumen petani: id-nya UUID dari `petani_dokumen_files`, BUKAN angka `attachments`.
 /// Ditaruh di kunci sendiri (`petani_file_id`) supaya tidak tertukar dengan lampiran biasa —
 /// `rv1_promote.js:199` menolak `attachment_id` non-angka dan akan membatalkan seluruh apply.
-Map<String, dynamic> evJsonPetani(EvidenceFile f, Map<String, dynamic>? att) => {
-  ...f.toJson(),
-  if (att != null) 'petani_file_id': att['id'],
-  'upload': att == null ? 'LOCAL_ONLY' : 'UPLOADED',
-};
+Map<String, dynamic> evJsonPetani(EvidenceFile f, Map<String, dynamic>? att) {
+  // `att` bisa berisi placeholder negatif (belum diunggah). Baris `petani_dokumen_files` ber-id UUID,
+  // jadi 'UPLOADED' hanya kalau id-nya String — kalau tidak, laporan bakal bilang "sudah terunggah"
+  // padahal berkasnya masih di HP.
+  final id = att?['id'];
+  final siap = id is String && id.isNotEmpty; // baris `petani_dokumen_files` ber-id UUID
+  final pending = id is int && id < 0; // placeholder lokal, belum diunggah
+  return {
+    ...f.toJson(),
+    // Placeholder tetap dibawa supaya bisa ditukar saat Ajukan; yang tidak boleh adalah mengaku
+    // sudah terunggah.
+    if (siap || pending) 'petani_file_id': id,
+    'upload': siap ? 'UPLOADED' : 'LOCAL_ONLY',
+  };
+}
 
 Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
     Map<String, Map<String, dynamic>> uploaded, {required SessionUser user,

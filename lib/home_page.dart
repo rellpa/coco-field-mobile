@@ -1331,6 +1331,12 @@ class _HomePageState extends State<HomePage> {
         bundlePayload(b, clientSubmissionId: cid, userId: u.id, username: u.username, app: appMeta()),
         {...byPlaceholder, ...petaniIds},
       );
+      // Pagar terakhir: jangan pernah kirim payload yang masih menunjuk placeholder (angka negatif).
+      // Tanpa ini, kegagalan unggah bisa lolos sebagai "lampiran ada" padahal berkasnya di HP.
+      final sisa = bundleUnresolvedRefs(payload);
+      if (sisa.isNotEmpty) {
+        throw ApiException(0, '${sisa.length} lampiran belum terunggah (${sisa.take(3).join(', ')})');
+      }
       await svc.submit(id: cid, kind: 'BUNDLE', payload: payload,
           capturedAt: DateTime.now().toUtc().toIso8601String());
       bundleMarkSubmitted(b, cid, now: DateTime.now().toUtc().toIso8601String());

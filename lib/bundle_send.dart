@@ -229,7 +229,27 @@ Map<int, EvidenceRef> bundlePetaniRefs(KebunBundle b) {
 /// `evidence_gap`). Tiap halaman memakai folder berbeda, jadi tanpa ini saat Ajukan kita membaca
 /// folder yang salah dan file dianggap hilang.
 Map<String, int> bundleAttachFiles(KebunBundle b, String dir, Iterable<EvidenceFile> files,
-    {String store = 'evidence', bool petani = false}) {
+        {String store = 'evidence'}) =>
+    _attach(b, dir, files, store: store, petani: false);
+
+/// Catat dokumen petani (KTP/KK/foto) di bundel.
+///
+/// WAJIB lewat helper ini. Flag `petani` sengaja tidak diekspos di `bundleAttachFiles`: kalau
+/// pemanggil lupa menandainya, metadata tercatat sebagai lampiran biasa, `bundlePetaniRefs` kosong,
+/// dan berkasnya tidak pernah terunggah — persis bug 2026-12-10 (submission a50c4e49) yang lolos
+/// karena tesnya menguji flag, bukan pemanggilan yang dipakai produksi.
+Map<String, int> bundleAttachPetaniDocs(KebunBundle b, String dir, Iterable<EvidenceFile> files) =>
+    _attach(b, dir, files, store: 'evidence', petani: true);
+
+Map<String, int> _attach(KebunBundle b, String dir, Iterable<EvidenceFile> files,
+    {required String store, required bool petani}) {
+  // Penjaga: dokumen petani tidak boleh masuk jalur lampiran biasa. Tanpa ini, pemanggil yang salah
+  // (bug 2026-12-10 di main.dart) tetap "berhasil" — bundel jadi, tapi dokumennya tidak pernah
+  // terunggah dan tidak ada yang tahu sampai dicek di server. Lebih baik gagal di sini.
+  if (!petani && files.any((f) => docPetaniCategories.contains(f.category))) {
+    throw ArgumentError('Dokumen petani (KTP/KK/foto) wajib lewat bundleAttachPetaniDocs(), '
+        'bukan bundleAttachFiles() — kalau lewat sini berkasnya tidak ikut terunggah');
+  }
   final out = <String, int>{};
   // Mulai dari satu di bawah placeholder terkecil yang sudah dipakai, supaya tidak pernah bentrok.
   var next = _placeholderStart(b);
@@ -247,6 +267,38 @@ Map<String, int> bundleAttachFiles(KebunBundle b, String dir, Iterable<EvidenceF
     b.attachmentMeta.add({'p': p, 'dir': dir, 'store': store, if (petani) 'petani': true, 'file': f.toJson()});
     out[f.id] = p;
   }
+  return out;
+}
+
+/// Rujukan lampiran yang MASIH placeholder (`attachment_id`/`petani_file_id` negatif) di payload.
+///
+/// Dipanggil tepat sebelum `submit`: kalau ada sisa, pengajuan dibatalkan. Tanpa ini, berkas yang
+/// gagal terunggah tetap tercatat di payload sebagai angka negatif dan tampak "ada lampiran".
+/// Hanya dua kunci itu yang diperiksa — angka negatif lain (mis. koordinat) sah.
+List<String> bundleUnresolvedRefs(Map<String, dynamic> payload) {
+  final out = <String>[];
+  // `lampiran` = daftar id polos (bentuk monev `lampiran: [-1]`), jadi angka negatif di dalamnya
+  // juga penanda belum terunggah.
+  void walk(Object? v, String where, {bool idList = false}) {
+    if (v is List) {
+      for (var i = 0; i < v.length; i++) {
+        final x = v[i];
+        if (idList && x is int && x < 0) out.add('$where[$i]');
+        walk(x, '$where[$i]');
+      }
+    } else if (v is Map) {
+      for (final e in v.entries) {
+        final k = '${e.key}';
+        final val = e.value;
+        if ((k == 'attachment_id' || k == 'petani_file_id') && val is int && val < 0) {
+          out.add('$where.$k');
+        }
+        walk(val, '$where.$k', idList: k == 'lampiran');
+      }
+    }
+  }
+
+  walk(payload, 'payload');
   return out;
 }
 

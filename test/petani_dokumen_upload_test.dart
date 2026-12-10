@@ -5,7 +5,9 @@
 // `upload: LOCAL_ONLY` + `attachment_id: null`, dan `petani_dokumen_files` hanya berisi baris probe.
 //
 // Yang dikunci tes ini:
-//   1. berkas dokumen petani dicatat di bundel dengan penanda `petani` (bukan lampiran biasa);
+//   1. dokumen petani dicatat lewat `bundleAttachPetaniDocs` — helper yang dipakai produksi.
+//      Memakai `bundleAttachFiles` untuk dokumen petani HARUS gagal (dulu lolos diam-diam: bundel
+//      jadi, `bundlePetaniRefs` kosong, tidak ada upload sama sekali — submission a50c4e49);
 //   2. unggahnya ke resource `petani_dokumen_files`, bukan `attachments`;
 //   3. setelah terunggah, barisnya ditautkan (update) dengan submissionId + kategori + beneficiaryId;
 //   4. payload membawa `petani_file_id` + `upload: UPLOADED`;
@@ -88,13 +90,13 @@ EvidenceFile _doc(String name, String category) => EvidenceFile(
 
 void main() {
   group('bundel mencatat dokumen petani sebagai jalur sendiri', () {
-    test('bundleAttachFiles(petani: true) -> bundlePetaniRefs, tidak ikut refs attachments', () {
+    test('bundleAttachPetaniDocs -> bundlePetaniRefs, tidak ikut refs attachments', () {
       final b = newBundle(localId: 'bd-1', acquisition: const {}, now: 'x');
       final ktp = _doc('ktp.jpg', 'ktp');
       final kk = _doc('kk.jpg', 'kk');
       final fotoKebun = _doc('kebun.jpg', catDokumentasi);
 
-      final phDoc = bundleAttachFiles(b, 'calon-1', [ktp, kk], petani: true);
+      final phDoc = bundleAttachPetaniDocs(b, 'calon-1', [ktp, kk]);
       final phEv = bundleAttachFiles(b, 'draft-1', [fotoKebun]);
 
       expect(phDoc.length, 2);
@@ -107,9 +109,16 @@ void main() {
           reason: 'dokumen petani tidak boleh ikut jalur attachments');
     });
 
+    test('dokumen petani lewat bundleAttachFiles = gagal keras (bug 2026-12-10)', () {
+      final b = newBundle(localId: 'bd-1b', acquisition: const {}, now: 'x');
+      expect(() => bundleAttachFiles(b, 'calon-1', [_doc('ktp.jpg', 'ktp')]),
+          throwsA(isA<ArgumentError>()));
+      expect(b.attachmentMeta, isEmpty, reason: 'tidak boleh ada metadata setengah jadi');
+    });
+
     test('bundleUploadPetaniDocs memetakan placeholder ke id baris (uuid, bukan angka)', () async {
       final b = newBundle(localId: 'bd-2', acquisition: const {}, now: 'x');
-      final ph = bundleAttachFiles(b, 'calon-1', [_doc('ktp.jpg', 'ktp')], petani: true);
+      final ph = bundleAttachPetaniDocs(b, 'calon-1', [_doc('ktp.jpg', 'ktp')]);
       List<EvidenceRef>? diminta;
       final out = await bundleUploadPetaniDocs(b, upload: (refs) async {
         diminta = refs;
@@ -202,6 +211,12 @@ void main() {
       expect(belum['upload'], 'LOCAL_ONLY');
       expect(belum.containsKey('petani_file_id'), isFalse);
 
+      // Placeholder negatif BUKAN bukti terunggah: dulu `att != null` sudah cukup untuk bilang
+      // UPLOADED, padahal isinya masih angka negatif dan berkasnya di HP.
+      final placeholder = evJsonPetani(f, {'id': -4});
+      expect(placeholder['upload'], 'LOCAL_ONLY', reason: 'placeholder bukan bukti terunggah');
+      expect(placeholder['petani_file_id'], -4, reason: 'placeholder tetap dibawa untuk ditukar saat Ajukan');
+
       final sudah = evJsonPetani(f, {'id': '01c0-uuid'});
       expect(sudah['upload'], 'UPLOADED');
       expect(sudah['petani_file_id'], '01c0-uuid');
@@ -209,9 +224,26 @@ void main() {
           reason: 'attachment_id milik lampiran kegiatan; rv1_promote.js:199 menolak id non-angka');
     });
 
+    test('pagar: payload yang masih menunjuk placeholder terdeteksi sebelum submit', () {
+      final belum = {
+        'petani': {'dokumen': [{'petani_file_id': -4}, {'petani_file_id': -5}]},
+        'lp': {'lampiran': [-6]},
+        'kebun': {'lat': -2.15, 'lng': 117.49}, // angka negatif sah, bukan rujukan
+      };
+      expect(bundleUnresolvedRefs(belum), [
+        'payload.petani.dokumen[0].petani_file_id',
+        'payload.petani.dokumen[1].petani_file_id',
+        'payload.lp.lampiran[0]',
+      ]);
+      expect(bundleUnresolvedRefs({
+        'petani': {'dokumen': [{'petani_file_id': '01c0-uuid'}]},
+        'lp': {'lampiran': [6770]},
+      }), isEmpty);
+    });
+
     test('placeholder dokumen ditukar jadi id baris sebelum dikirim', () {
       final b = newBundle(localId: 'bd-3', acquisition: const {}, now: 'x');
-      final ph = bundleAttachFiles(b, 'calon-1', [_doc('ktp.jpg', 'ktp')], petani: true);
+      final ph = bundleAttachPetaniDocs(b, 'calon-1', [_doc('ktp.jpg', 'ktp')]);
       final payload = bundleResolveAttachments(
           {'petani': {'dokumen': [{'name': 'ktp.jpg', 'petani_file_id': ph.values.single}]}},
           {ph.values.single: '01c0-uuid'});

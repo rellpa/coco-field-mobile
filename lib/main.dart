@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'app_env.dart';
 import 'app_update.dart' show checkUpdate, updateBaseUrl;
 import 'acquisition_rules.dart';
-import 'bundle_send.dart' show bundleAttachFiles;
+import 'bundle_send.dart' show bundleAttachFiles, bundleAttachPetaniDocs;
 import 'bundle_store.dart';
 import 'app_shell.dart';
 import 'calon_petani.dart';
@@ -875,11 +875,11 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     );
     final ph = <String, int>{
       ...bundleAttachFiles(kerangka, d.clientSubmissionId, d.evidence),
-      // Dokumen petani (KTP/KK/foto) dicatat dengan penanda `petani`: saat Ajukan, berkasnya
-      // diunggah ke `petani_dokumen_files` (bukan `attachments`, doc 213). Placeholder-nya masuk ke
-      // kunci `petani_file_id` lewat `evJsonPetani`, jadi tetap tidak menyentuh `attachment_id` yang
-      // divalidasi angka oleh rv1_promote.js:199.
-      if (cp != null) ...bundleAttachFiles(kerangka, cp.id, cp.dokumen),
+      // Dokumen petani (KTP/KK/foto) dicatat lewat `bundleAttachPetaniDocs` — helper ini yang
+      // menandai metadata sebagai dokumen petani, syarat `bundlePetaniRefs` menemukannya saat Ajukan
+      // (berkas diunggah ke `petani_dokumen_files`, bukan `attachments`, doc 213). Placeholder-nya
+      // masuk ke kunci `petani_file_id` lewat `evJsonPetani`, jadi `attachment_id` tetap angka.
+      if (cp != null) ...bundleAttachPetaniDocs(kerangka, cp.id, cp.dokumen),
     };
     final up = {
       for (final f in [...d.evidence, if (cp != null) ...cp.dokumen])
