@@ -162,10 +162,15 @@ void main() {
       expect(submitted, 1);
     });
 
-    testWidgets('sudah diajukan: tombol mati + alasannya tampil', (tester) async {
+    // Owner 2026-12-10: pengajuan yang sudah berhasil dibuka sebagai RINGKASAN, bukan form.
+    // Dulu tombolnya hanya dimatikan (masih terlihat seperti form yang bisa dipakai).
+    testWidgets('sudah diajukan: jadi ringkasan baca-saja, tanpa tombol ajukan/hapus', (tester) async {
       await _pump(tester, _bundle(tahun: '2026-11-10', status: BundleStatus.menungguAcc));
-      expect(tester.widget<FilledButton>(find.byKey(const Key('hubSubmit'))).onPressed, isNull);
-      expect(find.byKey(const Key('hubBlocker')), findsOneWidget);
+      expect(find.byKey(const Key('hubStatusCard')), findsOneWidget);
+      expect(find.byKey(const Key('hubReadOnlyNote')), findsOneWidget);
+      expect(find.byKey(const Key('hubSubmit')), findsNothing);
+      expect(find.byKey(const Key('hubDelete')), findsNothing);
+      expect(find.text('Ringkasan pengajuan'), findsOneWidget);
     });
 
     testWidgets('belum login: tombol ajukan mati (onSubmit null)', (tester) async {

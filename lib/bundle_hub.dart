@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 
 import 'bundle_send.dart';
 import 'bundle_store.dart';
+import 'bundle_summary.dart';
 import 'monev.dart' show monevSecLabel;
 import 'theme.dart';
 
@@ -130,21 +131,32 @@ class _BundleHubPageState extends State<BundleHubPage> {
     final onSubmit = widget.onSubmit;
     if (onSubmit == null || _sending) return;
     setState(() { _sending = true; _sendError = ''; });
+    var sukses = false;
     try {
       final err = await onSubmit(_b);
-      if (mounted && err != null && err.isNotEmpty) setState(() => _sendError = err);
+      sukses = err == null || err.isEmpty;
+      if (!sukses && mounted) setState(() => _sendError = err);
     } catch (e) {
       if (mounted) setState(() => _sendError = 'Belum terkirim: $e');
     } finally {
       if (mounted) setState(() => _sending = false);
       await _refresh();
     }
+    // Owner 2026-12-10: "setelah selesai input dan simpan dan berhasil terunggah semua dari bundle,
+    // formnya balik ke homepage." Hub DITUTUP setelah sukses; beranda menampilkan pengajuan itu
+    // sebagai ringkasan. Kalau gagal, tetap di sini supaya pesan penolakannya terbaca.
+    if (sukses && mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
     final bundle = _b;
     final today = widget.today;
+    // Owner 2026-12-10: "pengajuan yang sudah berhasil itu ketika dibuka hanya berupa summary aja,
+    // bukan berupa form lagi yang bisa diresubmit edit dll." MENUNGGU_ACC = sudah ada di server,
+    // jadi layar ini jadi ringkasan baca-saja. DITOLAK tetap bisa diisi & diajukan ulang (keputusan
+    // owner 2026-11-19), jadi mode edit hanya dimatikan untuk MENUNGGU_ACC.
+    final ro = bundle.status == BundleStatus.menungguAcc;
     final items = bundleHubItems(bundle, today: today);
     final blocker = bundleSubmitBlocker(bundle, today: today);
     final filled = [for (final i in items) if (i.filled && !i.locked) i.key];
@@ -152,7 +164,9 @@ class _BundleHubPageState extends State<BundleHubPage> {
     final kampung = bundle.kampungNama;
     return Scaffold(
       backgroundColor: KC.bg,
-      appBar: AppBar(title: const Text('Kunjungan ini'), backgroundColor: KC.green, foregroundColor: Colors.white),
+      appBar: AppBar(
+        title: Text(ro ? 'Ringkasan pengajuan' : 'Kunjungan ini', key: const Key('hubTitle')),
+        backgroundColor: KC.green, foregroundColor: Colors.white),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 20), children: [
         // Ringkasan kebun: petugas harus yakin ini kebun yang benar sebelum mengisi apa pun.
         Container(
@@ -182,22 +196,72 @@ class _BundleHubPageState extends State<BundleHubPage> {
           ]),
         ),
         const SizedBox(height: 16),
-        const Padding(padding: EdgeInsets.only(left: 4, bottom: 8),
-            child: Text('ISI KUNJUNGAN', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
-                color: KC.muted, letterSpacing: 0.6))),
-        for (final it in items) _row(context, it),
-        if (items.isEmpty)
-          const Padding(padding: EdgeInsets.all(16),
-              child: Text('Tidak ada bagian untuk stream kebun ini.',
-                  style: TextStyle(fontSize: 12.5, color: KC.muted))),
-        const SizedBox(height: 18),
-        _footer(context, bundle, blocker, filled),
-        if (widget.onDelete != null) ...[
-          const SizedBox(height: 14),
-          _deleteRow(context, bundle),
+        if (ro) ..._ringkasan(bundle, today) else ...[
+          const Padding(padding: EdgeInsets.only(left: 4, bottom: 8),
+              child: Text('ISI KUNJUNGAN', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
+                  color: KC.muted, letterSpacing: 0.6))),
+          for (final it in items) _row(context, it),
+          if (items.isEmpty)
+            const Padding(padding: EdgeInsets.all(16),
+                child: Text('Tidak ada bagian untuk stream kebun ini.',
+                    style: TextStyle(fontSize: 12.5, color: KC.muted))),
+          const SizedBox(height: 18),
+          _footer(context, bundle, blocker, filled),
+          if (widget.onDelete != null) ...[
+            const SizedBox(height: 14),
+            _deleteRow(context, bundle),
+          ],
         ],
       ]),
     );
+  }
+
+  /// Isi layar saat pengajuan SUDAH diajukan: status + rincian tiap bagian yang diisi + lampiran.
+  ///
+  /// Hanya bagian yang benar-benar diisi yang muncul (`bundleSummarySections`) — bagian kosong
+  /// disembunyikan supaya tidak terlihat seperti isian yang hilang. Tidak ada tombol isi/ubah/kirim:
+  /// pengajuan yang sudah masuk server bukan milik HP lagi.
+  List<Widget> _ringkasan(KebunBundle bundle, DateTime? today) {
+    final kirim = DateTime.tryParse(bundle.updatedAt)?.toLocal();
+    final waktu = kirim == null
+        ? 'Waktu kirim tidak tercatat'
+        : '${kirim.day.toString().padLeft(2, '0')}/${kirim.month.toString().padLeft(2, '0')}/${kirim.year} '
+          '${kirim.hour.toString().padLeft(2, '0')}:${kirim.minute.toString().padLeft(2, '0')}';
+    return [
+      Container(
+        key: const Key('hubStatusCard'),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(color: KC.blueSoft, borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [
+          const Icon(Icons.cloud_done_outlined, size: 18, color: KC.blue),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Sudah diajukan · menunggu ACC',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: KC.blue)),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(waktu,
+                    key: const Key('hubSubmitTime'),
+                    style: const TextStyle(fontSize: 11.5, color: KC.text2)),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      const Padding(padding: EdgeInsets.only(left: 4, bottom: 8),
+          child: Text('RINCIAN ISIAN', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
+              color: KC.muted, letterSpacing: 0.6))),
+      BundleSummaryView(bundle: bundle, today: today),
+      const SizedBox(height: 12),
+      const Padding(padding: EdgeInsets.only(left: 4, right: 4),
+          child: Text(
+              'Isian ini sudah dikirim ke server dan tidak bisa diubah dari HP. Kalau ada yang perlu '
+              'dikoreksi, tunggu hasil review.',
+              key: Key('hubReadOnlyNote'),
+              style: TextStyle(fontSize: 11.5, color: KC.muted, height: 1.35))),
+    ];
   }
 
   /// Hapus bundle dari HP. Dimatikan (dengan alasannya) kalau sudah masuk NocoBase.

@@ -271,23 +271,20 @@ void main() {
       expect(deleted?.localId, 'bd-lokal');
     });
 
-    testWidgets('bundle MENUNGGU_ACC: tombol mati + alasan tampil, tidak bisa dihapus', (t) async {
+    // Owner 2026-12-10: pengajuan yang sudah berhasil dibuka sebagai ringkasan baca-saja, jadi
+    // "tombol mati + alasan" diganti: tombol hapusnya memang tidak dirender lagi (lebih jelas
+    // daripada tombol yang terlihat tapi tidak bisa dipakai).
+    testWidgets('bundle MENUNGGU_ACC: ringkasan baca-saja, tombol hapus tidak dirender', (t) async {
       KebunBundle? deleted;
       await pump(t, _b('bd-tunggu', st: BundleStatus.menungguAcc),
           onDelete: (b) async => deleted = b);
       await t.pumpAndSettle();
 
-      await t.scrollUntilVisible(find.byKey(const Key('hubDeleteBlocker')), 200,
-          scrollable: find.byType(Scrollable).first);
-      await t.pumpAndSettle();
-      expect(find.byKey(const Key('hubDeleteBlocker')), findsOneWidget);
-
-      await t.tap(find.byKey(const Key('hubDelete')));
-      await t.pumpAndSettle();
-      expect(deleted, isNull, reason: 'tidak boleh terhapus walaupun diketuk');
+      expect(find.byKey(const Key('hubStatusCard')), findsOneWidget);
+      expect(find.byKey(const Key('hubDelete')), findsNothing);
+      expect(find.byKey(const Key('hubDeleteBlocker')), findsNothing);
+      expect(deleted, isNull);
       expect(find.text('Hapus kunjungan ini?'), findsNothing);
-      expect(find.text('Tidak bisa dihapus'), findsOneWidget,
-          reason: 'alasannya harus terbaca, bukan diam saja');
     });
 
     testWidgets('tanpa onDelete, tombol hapus tidak dirender', (t) async {
