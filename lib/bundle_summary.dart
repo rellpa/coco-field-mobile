@@ -206,7 +206,7 @@ SumSection _acquisitionSection(KebunBundle b, Map<int, EvidenceFile> byPlacehold
   final ov = kebun['overlap'];
   if (ov is List && ov.isNotEmpty) rows.add(SumRow('Tumpang tindih', '${ov.length} kebun lain'));
 
-  // Berkas: dokumen petani (belum terkirim ke server — LOCAL_ONLY) + evidence kebun (placeholder).
+  // Berkas: dokumen petani (jalurnya `petani_dokumen_files`, id-nya tidak masuk sini) + evidence kebun.
   final files = <SumFile>[
     for (final d in (petani['dokumen'] is List ? petani['dokumen'] as List : const []))
       if (d is Map)

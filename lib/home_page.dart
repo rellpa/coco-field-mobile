@@ -1319,9 +1319,17 @@ class _HomePageState extends State<HomePage> {
       // petugas mencoba lagi daripada bundel masuk tanpa lampiran.
       final byPlaceholder = await bundleUploadAll(b,
           upload: (refs, store) => svc.uploadAll(refs, AppDirEvidenceStore(folder: store)));
+      // Dokumen petani (KTP/KK/foto) jalurnya BEDA: `petani_dokumen_files`, bukan `attachments`
+      // (doc 213). Dulu berkas ini sengaja ditinggal di HP — akibatnya tidak ada salinan di server
+      // sama sekali dan tabel `petani_dokumen_files` selalu kosong. Sekarang ikut terunggah dan
+      // langsung ditautkan ke id pengajuan ini (`cid` sudah diketahui sebelum create).
+      final petani = b.acquisition['petani'] is Map ? b.acquisition['petani'] as Map : const {};
+      final petaniIds = await bundleUploadPetaniDocs(b,
+          upload: (refs) => svc.uploadPetaniDocs(refs, const AppDirEvidenceStore(),
+              submissionId: cid, beneficiaryId: '${petani['beneficiary_id'] ?? ''}'));
       final payload = bundleResolveAttachments(
         bundlePayload(b, clientSubmissionId: cid, userId: u.id, username: u.username, app: appMeta()),
-        byPlaceholder,
+        {...byPlaceholder, ...petaniIds},
       );
       await svc.submit(id: cid, kind: 'BUNDLE', payload: payload,
           capturedAt: DateTime.now().toUtc().toIso8601String());

@@ -195,8 +195,25 @@ Map<String, List<EvidenceRef>> bundleUploadRefsByStore(KebunBundle b) {
     final dir = m['dir'];
     final file = EvidenceFile.fromJson(m['file']);
     if (dir is! String || file == null) continue;
+    // Dokumen petani punya jalur sendiri (`petani_dokumen_files`), bukan `attachments`.
+    if (m['petani'] == true) continue;
     final store = m['store'] is String ? m['store'] as String : 'evidence';
     (out[store] ??= []).add((dir, file));
+  }
+  return out;
+}
+
+/// Dokumen petani (KTP/KK/foto) yang tercatat di bundel: `placeholder -> (folder HP, file)`.
+///
+/// Dipisah dari `bundleUploadRefsByStore` karena tujuan unggahnya beda: `petani_dokumen_files`
+/// (UUID, lifecyclenya diurus workflow `PD1`) bukan `attachments` (id angka).
+Map<int, EvidenceRef> bundlePetaniRefs(KebunBundle b) {
+  final out = <int, EvidenceRef>{};
+  for (final m in b.attachmentMeta) {
+    final p = m['p'], dir = m['dir'];
+    final file = EvidenceFile.fromJson(m['file']);
+    if (p is! int || dir is! String || file == null || m['petani'] != true) continue;
+    out[p] = (dir, file);
   }
   return out;
 }
@@ -212,7 +229,7 @@ Map<String, List<EvidenceRef>> bundleUploadRefsByStore(KebunBundle b) {
 /// `evidence_gap`). Tiap halaman memakai folder berbeda, jadi tanpa ini saat Ajukan kita membaca
 /// folder yang salah dan file dianggap hilang.
 Map<String, int> bundleAttachFiles(KebunBundle b, String dir, Iterable<EvidenceFile> files,
-    {String store = 'evidence'}) {
+    {String store = 'evidence', bool petani = false}) {
   final out = <String, int>{};
   // Mulai dari satu di bawah placeholder terkecil yang sudah dipakai, supaya tidak pernah bentrok.
   var next = _placeholderStart(b);
@@ -227,7 +244,7 @@ Map<String, int> bundleAttachFiles(KebunBundle b, String dir, Iterable<EvidenceF
       continue;
     }
     final p = next--;
-    b.attachmentMeta.add({'p': p, 'dir': dir, 'store': store, 'file': f.toJson()});
+    b.attachmentMeta.add({'p': p, 'dir': dir, 'store': store, if (petani) 'petani': true, 'file': f.toJson()});
     out[f.id] = p;
   }
   return out;
@@ -238,7 +255,7 @@ Map<String, int> bundleAttachFiles(KebunBundle b, String dir, Iterable<EvidenceF
 /// Dipanggil setelah unggah berhasil, tepat sebelum `submit`. Angka negatif yang tidak ada padanannya
 /// dibiarkan — server akan menolaknya, dan itu memang yang diinginkan: lebih baik ditolak jelas
 /// daripada tersimpan sebagai lampiran palsu.
-Map<String, dynamic> bundleResolveAttachments(Map<String, dynamic> payload, Map<int, int> byPlaceholder) {
+Map<String, dynamic> bundleResolveAttachments(Map<String, dynamic> payload, Map<int, Object> byPlaceholder) {
   Object? walk(Object? v) {
     if (v is List) return [for (final x in v) walk(x)];
     if (v is Map) return {for (final e in v.entries) '${e.key}': walk(e.value)};
@@ -271,6 +288,24 @@ Future<Map<int, int>> bundleUploadAll(
     }
   }
   return byPlaceholder;
+}
+
+/// Unggah dokumen petani bundel ke `petani_dokumen_files`, kembalikan peta `placeholder -> id baris`.
+///
+/// `upload(refs)` disuntikkan (di home: `svc.uploadPetaniDocs(..., submissionId: cid)`) supaya jalur
+/// ini bisa diuji tanpa jaringan. Id-nya UUID dari `petani_dokumen_files`, karena itu petanya
+/// `Object` (bukan `int` seperti lampiran biasa) — keduanya digabung sebelum payload dikirim.
+Future<Map<int, Object>> bundleUploadPetaniDocs(
+  KebunBundle b, {
+  required Future<Map<String, Map<String, dynamic>>> Function(List<EvidenceRef> refs) upload,
+}) async {
+  final refs = bundlePetaniRefs(b);
+  if (refs.isEmpty) return {};
+  final up = await upload([for (final e in refs.values) e]);
+  return {
+    for (final e in refs.entries)
+      if (up[e.value.$2.id]?['id'] != null) e.key: up[e.value.$2.id]!['id'] as Object,
+  };
 }
 
 /// Buang metadata lampiran yang sudah TIDAK dirujuk payload bundel mana pun.

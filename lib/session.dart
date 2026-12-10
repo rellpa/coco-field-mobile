@@ -279,14 +279,31 @@ Future<OutboxEntry> submitToServer(NocoApi api, {required String id, required St
   return OutboxEntry(id: id, kind: kind, status: 'SENT', at: at, hash: hash);
 }
 
-/// Dokumen identitas petani (KTP/KK/foto) belum punya tempat simpan server yang
-/// disetujui: tetap di HP, payload hanya membawa metadata (tanpa file).
+/// Dokumen identitas petani (KTP/KK/foto) TIDAK lewat `attachments`: tempatnya koleksi
+/// `petani_dokumen_files` (doc 213). Karena itu `uploadAll` melewatinya, dan berkasnya diunggah
+/// terpisah lewat `SubmitService.uploadPetaniDocs` saat pengajuan dikirim.
 bool evidenceUploadAllowed(EvidenceFile f) => !docPetaniCategories.contains(f.category);
+
+/// Kategori dokumen di HP → nilai `select` `petani_dokumen_files` (KTP / KK / FOTO).
+String petaniDocKategori(String category) => switch (category) {
+      'ktp' => 'KTP',
+      'kk' => 'KK',
+      _ => 'FOTO',
+    };
 
 Map<String, dynamic> evJson(EvidenceFile f, Map<String, dynamic>? att) => {
   ...f.toJson(),
   if (att != null) 'attachment_id': att['id'],
   if (att == null) 'upload': 'LOCAL_ONLY',
+};
+
+/// Dokumen petani: id-nya UUID dari `petani_dokumen_files`, BUKAN angka `attachments`.
+/// Ditaruh di kunci sendiri (`petani_file_id`) supaya tidak tertukar dengan lampiran biasa —
+/// `rv1_promote.js:199` menolak `attachment_id` non-angka dan akan membatalkan seluruh apply.
+Map<String, dynamic> evJsonPetani(EvidenceFile f, Map<String, dynamic>? att) => {
+  ...f.toJson(),
+  if (att != null) 'petani_file_id': att['id'],
+  'upload': att == null ? 'LOCAL_ONLY' : 'UPLOADED',
 };
 
 Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
@@ -300,7 +317,7 @@ Map<String, dynamic> acquisitionPayload(AcquisitionDraft d, CalonPetani? cp,
   'petani': d.petaniMode == 'baru' && cp != null
       ? {'mode': 'BARU', 'calon_id': cp.id, 'nama': cp.nama, 'hp': cp.hp, 'nik': cp.nik, 'jk': cp.jk,
           'kampung_id': cp.kampungId, 'kampung': cp.kampung, 'kampung_dari_gps': cp.kampungDariGps,
-          'dokumen': [for (final f in cp.dokumen) evJson(f, uploaded[f.id])]}
+          'dokumen': [for (final f in cp.dokumen) evJsonPetani(f, uploaded[f.id])]}
       : {'mode': 'SIDX', 'beneficiary_id': d.petaniId, 'nama': d.petani},
   'kebun': {
     'kampung_id': d.kampungId, 'kampung': d.kampung, 'tahun_tanam': d.tahun,
@@ -400,6 +417,52 @@ class SubmitService {
       progress?.call(++done, todo.length);
     }
     return {for (final (_, f) in todo) f.id: _uploads[f.id]!};
+  }
+
+  /// Unggah dokumen petani (KTP/KK/foto) ke `petani_dokumen_files`, lalu tautkan ke pengajuan.
+  ///
+  /// Kenapa koleksi sendiri: `attachments` hanya untuk lampiran kegiatan, sedangkan dokumen
+  /// identitas punya lifecycle sendiri (dihapus workflow `PD1` setelah SIDX konfirmasi — doc 213).
+  /// Urutannya: `:create` (multipart) → `:update` {kategori, submissionId, beneficiaryId, meta},
+  /// karena create multipart mengabaikan field tambahan.
+  ///
+  /// `submissionId` sudah diketahui sebelum `submit` (id pengajuan = client id dari HP), jadi berkas
+  /// bisa langsung tertaut. Kalau pengajuan nanti gagal dibuat, baris itu menunggu submission yang
+  /// sama saat petugas mencoba lagi — id pengajuan tidak berubah.
+  ///
+  /// Gagal unggah = exception naik: pengajuan TIDAK dikirim tanpa dokumen petani.
+  Future<Map<String, Map<String, dynamic>>> uploadPetaniDocs(List<EvidenceRef> files, EvidenceStore ev,
+      {required String submissionId, String beneficiaryId = '',
+      void Function(int done, int total)? progress}) async {
+    var done = 0;
+    for (final (dir, f) in files) {
+      if (!_uploads.containsKey(f.id)) {
+        final bytes = await ev.read(dir, f);
+        if (bytes == null) throw ApiException(0, 'Dokumen ${f.name} hilang dari perangkat, lampirkan ulang');
+        try {
+          final row = await api.upload(f.name, f.mime, bytes, resource: 'petani_dokumen_files');
+          _uploads = {..._uploads, f.id: {'id': row['id'], 'url': row['url'], 'filename': row['filename']}};
+          await store.write(_upKey, jsonEncode(_uploads));
+        } on ApiUnauthorized {
+          onUnauthorized?.call();
+          rethrow;
+        }
+      }
+      final row = _uploads[f.id]!;
+      // Tautan + keterangan. Field di luar daftar ACL memang tidak akan tersimpan, jadi yang
+      // dikirim hanya field yang memang diizinkan (doc 213).
+      await api.update('petani_dokumen_files', row['id']!, {
+        'kategori': petaniDocKategori(f.category),
+        'submissionId': submissionId,
+        'beneficiaryId': beneficiaryId,
+        'meta': {
+          'name': f.name, 'sizeBytes': f.sizeBytes, 'category': f.category,
+          'source': f.source, 'sha256': f.sha256,
+        },
+      });
+      progress?.call(++done, files.length);
+    }
+    return {for (final (_, f) in files) f.id: _uploads[f.id]!};
   }
   OutboxEntry? status(String id) => _entries[id];
 

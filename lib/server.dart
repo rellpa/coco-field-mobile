@@ -206,6 +206,15 @@ class NocoApi {
     return d.cast<String, dynamic>();
   }
 
+  /// Update satu baris milik sendiri. Dipakai untuk menautkan berkas yang sudah terunggah
+  /// (mis. `petani_dokumen_files.submissionId`) karena `:create` multipart mengabaikan field tambahan.
+  Future<Map<String, dynamic>> update(String resource, Object id, Map<String, dynamic> values) async {
+    final d = await _call('POST', '$resource:update', body: values, query: {'filterByTk': '$id'});
+    if (d is Map) return d.cast<String, dynamic>();
+    if (d is List && d.isNotEmpty && d.first is Map) return (d.first as Map).cast<String, dynamic>();
+    return <String, dynamic>{};
+  }
+
   Future<Map<String, dynamic>> create(String resource, Map<String, dynamic> values) async {
     final d = await _call('POST', '$resource:create', body: values);
     return d is Map ? d.cast<String, dynamic>() : <String, dynamic>{};

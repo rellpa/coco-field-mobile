@@ -10,7 +10,6 @@ import 'package:coco/bundle_send.dart';
 import 'package:coco/bundle_store.dart';
 import 'package:coco/evidence.dart';
 import 'package:coco/server.dart' show ApiOffline;
-import 'package:coco/session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _fidA = '11111111-2222-4333-8444-5555555555a1';

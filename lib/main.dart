@@ -875,12 +875,11 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     );
     final ph = <String, int>{
       ...bundleAttachFiles(kerangka, d.clientSubmissionId, d.evidence),
-      // Dokumen petani (KTP/KK/foto) SENGAJA tidak diberi placeholder: `evidenceUploadAllowed`
-      // menolaknya untuk `attachments` (doc 213 — jalurnya `petani_dokumen_files`, belum dipakai).
-      // Kalau tetap diberi, placeholder negatif lolos ke rv1_promote.js:199 dan bundel ditolak
-      // dengan "ID lampiran tidak valid".
-      if (cp != null)
-        ...bundleAttachFiles(kerangka, cp.id, cp.dokumen.where(evidenceUploadAllowed)),
+      // Dokumen petani (KTP/KK/foto) dicatat dengan penanda `petani`: saat Ajukan, berkasnya
+      // diunggah ke `petani_dokumen_files` (bukan `attachments`, doc 213). Placeholder-nya masuk ke
+      // kunci `petani_file_id` lewat `evJsonPetani`, jadi tetap tidak menyentuh `attachment_id` yang
+      // divalidasi angka oleh rv1_promote.js:199.
+      if (cp != null) ...bundleAttachFiles(kerangka, cp.id, cp.dokumen),
     };
     final up = {
       for (final f in [...d.evidence, if (cp != null) ...cp.dokumen])
@@ -932,8 +931,8 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Ajukan ke server?'),
       content: Text('${d.petani} · ${d.kampung}\n${d.evidence.length} evidence kebun akan di-upload. '
-          '${cp == null || cp.dokumen.isEmpty ? '' : 'Dokumen KTP/KK/foto petani tetap di HP (belum ada tempat simpan server). '}'
-          'Setelah terkirim draft tidak bisa diubah.'),
+      '${cp == null || cp.dokumen.isEmpty ? '' : '${cp.dokumen.length} dokumen petani (KTP/KK/foto) juga ikut di-upload. '}'
+      'Setelah terkirim draft tidak bisa diubah.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
         TextButton(key: const Key('confirmSubmit'), onPressed: () => Navigator.pop(c, true), child: const Text('Ajukan')),
@@ -944,10 +943,16 @@ class _AcquisitionDraftPageState extends State<AcquisitionDraftPage> {
     try {
       final up = await svc.uploadAll([
         for (final f in d.evidence) (d.clientSubmissionId, f),
-        if (cp != null) for (final f in cp.dokumen) (cp.id, f),
       ], widget.evidenceStore, progress: (a, n) {
         if (mounted) setState(() => _message = 'Upload evidence $a/$n…');
       });
+      // Dokumen petani lewat jalurnya sendiri; gagal unggah = pengajuan tidak dikirim.
+      if (cp != null && cp.dokumen.isNotEmpty) {
+        if (mounted) setState(() => _message = 'Upload dokumen petani…');
+        up.addAll(await svc.uploadPetaniDocs([
+          for (final f in cp.dokumen) (cp.id, f),
+        ], widget.evidenceStore, submissionId: d.clientSubmissionId));
+      }
       await svc.submit(id: d.clientSubmissionId, kind: 'ACQUISITION',
           payload: acquisitionPayload(d, cp, up, user: user,
               overlap: overlapJson(polygonOverlaps(d.polygon, _neighbors))), capturedAt: DateTime.now().toUtc().toIso8601String());
