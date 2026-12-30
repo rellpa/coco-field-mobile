@@ -6,9 +6,10 @@ import 'server.dart';
 
 /// Transport Android (dart:io). Pasangan web: transport_web.dart.
 class HttpApiTransport implements ApiTransport {
-  HttpApiTransport(this.baseUrl, {this.timeout = const Duration(seconds: 30)});
+  HttpApiTransport(this.baseUrl, {this.timeout = const Duration(seconds: 30), this.followRedirects = true});
   final String baseUrl;
   final Duration timeout;
+  final bool followRedirects;
 
   @override
   Future<ApiResponse> send(String method, String path,
@@ -17,6 +18,7 @@ class HttpApiTransport implements ApiTransport {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final req = await client.openUrl(method, uri).timeout(timeout);
+      req.followRedirects = followRedirects;
       req.headers.contentType = ContentType.json;
       if (token != null) req.headers.set('Authorization', 'Bearer $token');
       headers.forEach(req.headers.set);
@@ -52,6 +54,7 @@ class HttpApiTransport implements ApiTransport {
     final client = HttpClient()..connectionTimeout = timeout;
     try {
       final req = await client.postUrl(Uri.parse('$baseUrl/$path')).timeout(timeout);
+      req.followRedirects = followRedirects;
       req.headers.set('Content-Type', 'multipart/form-data; boundary=$boundary');
       if (token != null) req.headers.set('Authorization', 'Bearer $token');
       req.contentLength = head.length + bytes.length + tail.length;

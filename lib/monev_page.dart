@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'inspeksi_ai/kakao_inspection.dart';
+import 'inspeksi_ai/field_review.dart';
+import 'inspeksi_ai/field_ui.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'doc_slots.dart';
 import 'evidence.dart';
 import 'form_kit.dart';
@@ -30,7 +34,8 @@ class MonevPage extends StatefulWidget {
   const MonevPage({super.key, required this.store, required this.user, required this.kebun, this.gap, this.api,
       this.submit, this.picker = const PlatformEvidencePicker(),
       this.evidenceStore = const AppDirEvidenceStore(folder: 'evidence_monev'), this.now, this.location = const GeolocatorSource(),
-      this.mapTiles = true, this.task, this.kebunId, this.section, this.userId, this.onBundleAbsorbed});
+      this.mapTiles = true, this.task, this.kebunId, this.section, this.userId, this.onBundleAbsorbed,this.enableInspection=false});
+  final bool enableInspection;
   /// Dari Peta kebun: buka kunjungan hari ini untuk kebun ini (draft yang sama dibuka lagi).
   final String? kebunId;
   /// Modul yang dipilih petugas (mis. `lt`). Owner 2026-11-18: pilihan modul harus BENAR-BENAR
@@ -499,6 +504,8 @@ class _MonevPageState extends State<MonevPage> {
     }
     if (!mounted) return false;
     final done = await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevForm(
+      inspectionApi:widget.enableInspection?widget.api:null,
+      inspectionStore: widget.store,
       draft: d, kebun: k, master: _master, gap: widget.gap, today: _today, user: widget.user, ext: _ext, kx: kx, dev: dev,
       location: widget.location, mapTiles: widget.mapTiles, neighbors: _neighbors,
       picker: widget.picker, evidenceStore: widget.evidenceStore, onSave: _save,
@@ -669,7 +676,9 @@ class MonevForm extends StatefulWidget {
   const MonevForm({super.key, required this.draft, required this.kebun, required this.master, required this.gap,
       required this.today, required this.user, required this.picker, required this.evidenceStore, required this.onSave,
       required this.onSubmit, required this.onDelete, this.deleteBlocker, this.ext, this.kx, this.dev, this.location = const GeolocatorSource(),
-      this.mapTiles = true, this.neighbors = const [], this.only, this.onAutosave});
+      this.mapTiles = true, this.neighbors = const [], this.only, this.onAutosave,this.inspectionApi, this.inspectionStore});
+  final NocoApi? inspectionApi;
+  final DraftStore? inspectionStore;
   /// Modul tunggal yang dibuka (mis. `lt`). Bila diisi: hanya bagian ini yang ditampilkan, tanpa
   /// langkah "Umum", tanpa stepper, tanpa chip "Bagian yang diisi" — karena petugas sudah memilih
   /// modulnya di hub kunjungan (owner 2026-11-18).
@@ -1257,6 +1266,67 @@ class _MonevFormState extends State<MonevForm> {
 
   /* ---------------- Aktivitas dampingan (host dmp web) ---------------- */
 
+  int _noteRev=0;
+  String _inspectionFeedback='';
+  Future<void> _inspect(ExtMaster master) async{
+    final api=widget.inspectionApi;
+    if(_busy||_picking||_ro||api==null||api.token==null)return;
+    final token=api.token;
+    final draft=d;
+    FocusScope.of(context).unfocus();
+    final result=await Navigator.push<FieldFinding>(context,MaterialPageRoute<FieldFinding>(
+      builder:(_)=>KakaoInspectionPage(api:api,
+        pending: widget.inspectionStore == null ? null :
+          PendingInspection(widget.inspectionStore!, widget.user.id, 'monev:${d.id}:${d.kebunId}'),
+        plot:'${d.kebunLabel} · ${d.date}',
+        options:[for(final pest in master.pests)(id:pest.id,label:pest.label)])));
+    if(!mounted||result==null||_ro||!identical(d,draft)||api.token!=token)return;
+    final u=d.dmp;
+    final id=result.pestId;
+    if(id!=null && widget.ext?.pest(id)==null){
+      setState(()=>_inspectionFeedback='Master berubah. Pilih ulang hasil pengamatan.');
+      return;
+    }
+    final summary=result.decision==FieldDecision.check
+      ? 'Ground Check diperlukan · Indikasi AI: ${result.indication}'
+      : '${result.decision==FieldDecision.accept?"Dikonfirmasi":"Dikoreksi"} · Indikasi AI: ${result.indication} · Pengamatan: ${master.pest(id!)!.label}';
+    final note=appendInspectionNote(u.note,summary);
+    if(note==null){
+      setState(()=>_inspectionFeedback='Catatan penuh. Ringkas kondisi umum kebun sebelum menambahkan hasil. Isian belum berubah.');
+      return;
+    }
+    EvidenceFile? attachment;
+    if(result.photo!=null){
+      setState((){_picking=true;_busy=true;});
+      try{
+        final bytes=result.photo!;
+        final file=validateEvidence(rawName:'inspeksi-${result.requestId}.png',
+          bytes:bytes,existing:d.evidence,source:result.camera?'camera':'file',
+          maxFiles:monevEvMax,maxDokumentasi:monevEvMax);
+        final store = widget.evidenceStore;
+        await store.put(draft.id,file,bytes);
+        if(!mounted || _ro || !identical(d,draft) || api.token!=token ||
+            !identical(u,d.dmp) || appendInspectionNote(u.note,summary)!=note){
+          if (store is AppDirEvidenceStore) await store.discardPending(draft.id,file);
+          if (mounted) setState(()=>_inspectionFeedback='Isian atau sesi berubah. Periksa kembali sebelum menambahkan hasil.');
+          return;
+        }
+        attachment=file;
+      }catch(e){
+        if(mounted)setState(()=>_inspectionFeedback=e is EvidenceRejected?e.message:'Foto gagal disimpan. Isian belum berubah.');
+        return;
+      }finally{if(mounted)setState((){_picking=false;_busy=false;});}
+    }
+    _set((){
+      if(attachment!=null) d.evidence=[...d.evidence,attachment];
+      if(id!=null && !u.pests.contains(id))u.pests=[...u.pests,id];
+      u.note=note;
+      _noteRev++;
+      _inspectionFeedback=id==null?'Catatan Ground Check ditambahkan. Lengkapi aktivitas atau pengamatan sebelum mengirim.':
+        'Hasil ditambahkan ke draf. Periksa tingkat serangan dan dokumentasi.';
+    });
+  }
+
   Widget _dmp(Map<String, String> e) {
     final m = widget.ext, kx = widget.kx;
     if (m == null || kx == null) {
@@ -1269,12 +1339,14 @@ class _MonevFormState extends State<MonevForm> {
     }
     final acts = m.actsOf(d.stream);
     final u = d.dmp;
-    return FormCard(key: const Key('monevDmp'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    const streams={'REHABILITATION':'Rehabilitation','PRESERVATION':'Preservation','DEVELOPMENT':'Development'};
+    final streamLabel=streams[d.stream]??'Kunjungan';
+    return Theme(data:FieldUI.theme(context),child:FormCard(key: const Key('monevDmp'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _title('Aktivitas Dampingan',
-          '${d.stream == 'REHABILITATION' ? 'Rehabilitation' : 'Preservation'} · ${acts.where((a) => (u.a[a.id] ?? DmpVal()).filled).length} dari ${acts.length} diisi'),
+          '$streamLabel · ${acts.where((a) => (u.a[a.id] ?? DmpVal()).filled).length} dari ${acts.length} diisi'),
       const Text('Yang tidak diisi tidak dicatat. Riwayat diambil saat kunjungan dibuka; server memeriksa ulang saat terkirim.',
-          style: TextStyle(fontSize: 12, color: KC.muted)),
-      if (kx.at.isNotEmpty) Text('Riwayat per ${dmpFmtDate(kx.at)}', style: const TextStyle(fontSize: 12, color: KC.muted)),
+          style: FieldUI.caption),
+      if (kx.at.isNotEmpty) Text('Riwayat per ${dmpFmtDate(kx.at)}', style: FieldUI.caption),
       if (e['dmp'] != null) Hint(e['dmp']!, color: KC.error),
       const SizedBox(height: 8),
       if (acts.isEmpty)
@@ -1284,32 +1356,52 @@ class _MonevFormState extends State<MonevForm> {
             'Belum ada aktivitas aktif untuk stream ini di master. '
             'Hama & penyakit di bawah tetap bisa dicatat.',
             key: Key('monevDmpNoActs'),
-            style: TextStyle(fontSize: 13, color: KC.muted),
+            style: FieldUI.caption,
           ),
         ),
       for (final a in acts) _actCard(a, m, dmpStateOf(a, kx.hist, d.date), e['dmp_${a.id}']),
-      const SizedBox(height: 4),
+      const SizedBox(height: 24),
+      if(widget.inspectionApi!=null && !_ro && inspectionEndpointConfigured &&
+          widget.user.roles.any(submitterRoles.contains))...[
+        OutlinedButton.icon(key:const Key('monevInspection'),
+          onPressed:_busy||_picking?null:()=>_inspect(m),
+          icon:const Icon(Symbols.photo_camera_rounded,size:20),label:const Text('Analisis Kakao')),
+        if(_inspectionFeedback.isNotEmpty)
+          Semantics(liveRegion:true,child:Padding(padding:const EdgeInsets.only(top:8),
+            child:Text(_inspectionFeedback,style:FieldUI.caption))),
+        const SizedBox(height:16),
+      ],
       const FieldLabel('Hama & penyakit teramati', optional: true),
-      Wrap(spacing: 6, runSpacing: 2, children: [
+      const SizedBox(height: 4),
+      const Text('Pilih semua yang teramati.', style: FieldUI.caption),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
         for (final p in m.pests)
-          FilterChip(key: Key('monevPest_${p.code}'), label: Text('${p.label} · ${p.cat == 'HAMA' ? 'Hama' : 'Penyakit'}'),
+          FilterChip(key: Key('monevPest_${p.code}'), showCheckmark: true, label: Text('${p.label} · ${p.cat == 'HAMA' ? 'Hama' : 'Penyakit'}'),
               selected: u.pests.contains(p.id),
               onSelected: _ro ? null : (on) => _set(() {
                 u.pests = on ? [...u.pests, p.id] : [for (final x in u.pests) if (x != p.id) x];
                 if (!on) u.sev.remove(p.id);
               })),
       ]),
-      for (final id in u.pests)
-        Padding(padding: const EdgeInsets.only(top: 6), child: Row(children: [
-          Expanded(child: Text(m.pest(id)?.label ?? '—', style: const TextStyle(fontSize: 13))),
-          SizedBox(width: 160, child: KDropdown<String>(key: Key('monevSev_$id'), value: u.sev[id], enabled: !_ro, hint: 'Tingkat (opsional)',
-              items: dmpSeverity, onChanged: (v) => _set(() => u.sev[id] = v))),
-        ])),
-      const SizedBox(height: 12),
+      if (u.pests.isNotEmpty) ...[
+        const SizedBox(height: 24),
+        const Text('Tingkat serangan', style: FieldUI.heading),
+        const SizedBox(height: 4),
+        const Text('Opsional. Isi berdasarkan pengamatan di kebun.', style: FieldUI.caption),
+      ],
+      for(final id in u.pests)...[
+        const SizedBox(height:12),
+        Text(m.pest(id)?.label??'—',style:FieldUI.body),
+        const SizedBox(height:4),
+        KDropdown<String>(key:Key('monevSev_$id'),value:u.sev[id],enabled:!_ro,
+          hint:'Tingkat (opsional)',items:dmpSeverity,onChanged:(v)=>_set(()=>u.sev[id]=v)),
+      ],
+      const SizedBox(height:24),
       const FieldLabel('Kondisi umum kebun', optional: true),
-      TextFormField(key: const Key('monevDmpNote'), initialValue: u.note, enabled: !_ro, minLines: 1, maxLines: 3,
+      TextFormField(key: _noteRev==0?const Key('monevDmpNote'):ValueKey('monevDmpNote-$_noteRev'), initialValue: u.note, enabled: !_ro, minLines: 1, maxLines: 3,
           maxLength: dmpLen.note, onChanged: (v) => _set(() => u.note = v)),
-    ]));
+    ])));
   }
 
   Widget _box(Key key, String? err, bool used, List<Widget> children) => Container(

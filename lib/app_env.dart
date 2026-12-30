@@ -44,9 +44,11 @@ const demoMaxAge = Duration(days: 3);
 
 /// Web rilis kini mengikuti model APK: satu URL untuk dua environment —
 /// default produksi, staging hanya dibuka dengan kode DEMO di layar login.
-bool get envSwitchable => true;
+const cocoInspectionStaging = bool.fromEnvironment('COCO_INSPECTION_STAGING');
+bool get envSwitchable => !cocoInspectionStaging;
 
-String baseFor(CocoEnv e) => e == CocoEnv.demo ? demoBaseUrl : prodBaseUrl;
+String baseFor(CocoEnv e) =>
+    cocoInspectionStaging ? _stgBase : (e == CocoEnv.demo ? demoBaseUrl : prodBaseUrl);
 
 /// Tag env yang ikut di setiap payload (`app.env`). Di-set akar app saat start.
 String appEnvTag = CocoEnv.prod.id;

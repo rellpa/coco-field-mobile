@@ -105,6 +105,9 @@ class AppDirEvidenceStore implements EvidenceStore {
     return v == null ? null : (v as JSUint8Array).toDart;
   }
 
+  Future<void> discardPending(String draftId, EvidenceFile file) =>
+      _delete(['${_prefix(draftId)}${file.storedName}']);
+
   @override
   Future<void> prune(String draftId, Set<String> keepIds) async {
     final p = _prefix(draftId);

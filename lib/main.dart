@@ -304,7 +304,7 @@ class _CocoaFieldAppState extends State<CocoaFieldApp> {
   @override
   Widget build(BuildContext context) {
     final env = _env;
-    final base = env ?? CocoEnv.prod;
+    final base = cocoInspectionStaging ? CocoEnv.demo : (env ?? CocoEnv.prod);
     appEnvTag = base.id;
     return MaterialApp(
       title: 'COCO',
@@ -316,8 +316,8 @@ class _CocoaFieldAppState extends State<CocoaFieldApp> {
               env: base,
               store: EnvScopedStore(_base, base),
               transport: widget.transport ?? HttpApiTransport(baseFor(base)),
-              onUnlockDemo: _unlockDemo,
-              onExitDemo: _exitDemo),
+              onUnlockDemo: cocoInspectionStaging ? null : _unlockDemo,
+              onExitDemo: cocoInspectionStaging ? null : _exitDemo),
     );
   }
 }
@@ -344,7 +344,7 @@ class EnvScopedHost extends StatelessWidget {
         onUnlockDemo: onUnlockDemo,
         onExitDemo: onExitDemo,
         // PWA update sendiri lewat service worker; cek APK hanya di Android & bila URL rilis diisi.
-        updateCheck: kIsWeb || updateBaseUrl.isEmpty
+        updateCheck: cocoInspectionStaging || kIsWeb || updateBaseUrl.isEmpty
             ? null
             : () => checkUpdate(HttpApiTransport(updateBaseUrl, timeout: const Duration(seconds: 10)), base: updateBaseUrl),
       );

@@ -44,7 +44,7 @@ Future<void> pumpHome(WidgetTester tester, MemStore store, {SessionUser? user}) 
 void main() {
   testWidgets('kartu TASK: ajakan saat cache tugas belum ada', (tester) async {
     await pumpHome(tester, MemStore(), user: me);
-    expect(find.text('TASK'), findsOneWidget);
+    expect(find.text('Daftar Tugas'), findsOneWidget);
     expect(find.text('Data tugas belum tersimpan'), findsOneWidget);
     expect(find.text('Filter & semua tugas'), findsOneWidget);
   });

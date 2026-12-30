@@ -11,9 +11,10 @@ import 'server.dart';
 /// Error jaringan (TypeError dari fetch) / timeout → [ApiOffline], sama seperti
 /// di Android, supaya outbox & pita offline berperilaku identik.
 class HttpApiTransport implements ApiTransport {
-  HttpApiTransport(this.baseUrl, {this.timeout = const Duration(seconds: 30)});
+  HttpApiTransport(this.baseUrl, {this.timeout = const Duration(seconds: 30), this.followRedirects = true});
   final String baseUrl;
   final Duration timeout;
+  final bool followRedirects;
 
   @override
   Future<ApiResponse> send(String method, String path,
@@ -42,7 +43,8 @@ class HttpApiTransport implements ApiTransport {
     final abort = web.AbortController();
     final timer = Timer(timeout, () => abort.abort());
     try {
-      final init = web.RequestInit(method: method, headers: headers, signal: abort.signal);
+      final init = web.RequestInit(method: method, headers: headers, signal: abort.signal,
+          redirect: followRedirects ? 'follow' : 'error');
       if (body != null) init.body = body;
       final res = await web.window.fetch(url.toJS, init).toDart;
       final text = (await res.text().toDart).toDart;

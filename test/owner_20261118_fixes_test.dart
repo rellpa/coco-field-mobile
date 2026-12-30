@@ -241,10 +241,10 @@ void _lihatDiLayar() {
     ));
     await t.pumpAndSettle();
     // kartu PENGAJUAN ada di bawah layar — gulir dulu sampai terlihat
-    await t.scrollUntilVisible(find.text('PENGAJUAN'), 300,
+    await t.scrollUntilVisible(find.text('Pengajuan'), 300,
         scrollable: find.byType(Scrollable).first);
     await t.pumpAndSettle();
-    expect(find.text('PENGAJUAN'), findsOneWidget);
+    expect(find.text('Pengajuan'), findsOneWidget);
     expect(find.byKey(const Key('item-sub-7')), findsOneWidget,
         reason: 'bundel terkirim harus jadi baris di daftar pengajuan');
     expect(find.textContaining('Bundle · Alan Manrunrun Pinzon'), findsWidgets);

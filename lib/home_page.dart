@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-import 'app_env.dart' show appMeta;
+import 'app_env.dart' show appMeta, cocoInspectionStaging;
 import 'app_shell.dart' show BootstrapGapSource;
 import 'bundle_send.dart';
 import 'acq_mode_page.dart';
@@ -18,6 +18,9 @@ import 'form_kit.dart';
 import 'gap.dart';
 import 'gap_page.dart';
 import 'install_prompt.dart';
+import 'inspeksi_ai/kakao_inspection.dart';
+import 'inspeksi_ai/field_ui.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'kebun_map_page.dart';
 import 'monev.dart' show monevKebunFrom, MonevStore;
 import 'monev_page.dart';
@@ -725,7 +728,7 @@ class _HomePageState extends State<HomePage> {
       body: withNetBanner(
         widget.api,
         busy: widget.syncing ? 'Memperbarui data & status…' : '',
-        _tab == 0 ? _home() : _mapTab ? _mapPage() : _akun(),
+        _tab == 0 ? Theme(data:FieldUI.theme(context),child:_home()) : _mapTab ? _mapPage() : _akun(),
       ),
       floatingActionButton: _tab == 0 && !_mapTab
           ? FloatingActionButton(
@@ -866,15 +869,17 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _taskGroupHeader(String label, int n, {bool warn = false}) => Padding(
-    padding: const EdgeInsets.fromLTRB(13, 7, 13, 1),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
     child: Row(children: [
-      Text(label.toUpperCase(),
-          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: .6,
-              color: warn ? KC.warn : KC.muted)),
-      const SizedBox(width: 5),
-      Text('· $n',
-          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700,
-              color: warn ? KC.warn : KC.muted)),
+      if (warn) ...[
+        const Icon(Icons.schedule, size: 16, color: FieldUI.warning),
+        const SizedBox(width: 8),
+      ],
+      Expanded(child: Text(label.toUpperCase(),
+        style: FieldUI.caption.copyWith(fontSize: 12, fontWeight: FontWeight.w600,
+            letterSpacing: .5, color: warn ? FieldUI.warning : FieldUI.muted))),
+      Text('· $n', style: FieldUI.figure.copyWith(
+        color: warn ? FieldUI.warning : FieldUI.muted)),
     ]),
   );
 
@@ -891,13 +896,12 @@ class _HomePageState extends State<HomePage> {
         key: Key('homeWork_${t.code}'),
         tooltip: workOn ? (pair.w == 'update' ? 'Update laporan' : 'Kerjakan') : pair.wOff,
         onPressed: workOn ? () => _quickTask(t, 'work') : null,
-        visualDensity: VisualDensity.compact,
+        visualDensity: VisualDensity.standard,
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
-        iconSize: 21,
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        iconSize: 20,
         style: IconButton.styleFrom(
           foregroundColor: workOn ? KC.green : KC.muted,
-          backgroundColor: workOn ? KC.green.withAlpha(24) : null,
         ),
         icon: Icon(pair.w == 'update' ? Icons.edit_note_outlined : Icons.play_arrow_rounded),
       ),
@@ -905,10 +909,10 @@ class _HomePageState extends State<HomePage> {
         key: Key('homeDone_${t.code}'),
         tooltip: doneOn ? 'Tandai selesai' : pair.mOff,
         onPressed: doneOn ? () => _quickTask(t, 'done') : null,
-        visualDensity: VisualDensity.compact,
+        visualDensity: VisualDensity.standard,
         padding: EdgeInsets.zero,
-        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
-        iconSize: 21,
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        iconSize: 20,
         style: IconButton.styleFrom(foregroundColor: doneOn ? KC.green : KC.muted),
         icon: const Icon(Icons.task_alt_outlined),
       ),
@@ -1006,33 +1010,25 @@ class _HomePageState extends State<HomePage> {
       key: Key('homeTask_${t.code}'),
       onTap: () => _openTaskSheet(t),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(13, first ? 0 : 7, acts ? 6 : 13, 7),
+        padding: EdgeInsets.fromLTRB(16, first ? 4 : 8, acts ? 8 : 16, 8),
         child: Row(children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: blue ? KC.blueSoft : KC.greenSoft,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(icon, size: 18, color: blue ? KC.blue : KC.green),
-          ),
-          const SizedBox(width: 10),
+          Icon(icon, size: 20, color: blue ? KC.blue : KC.green),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   t.code.isEmpty ? label : '$label · ${t.code}',
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: KC.text),
                 ),
                 Text(
                   sub,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: KC.muted),
+                  style: FieldUI.caption,
                 ),
               ],
             ),
@@ -1040,7 +1036,7 @@ class _HomePageState extends State<HomePage> {
           if (acts)
             _taskActions(t)
           else
-            const Icon(Icons.chevron_right, size: 18, color: KC.muted),
+            const Icon(Icons.chevron_right, size: 20, color: KC.text2),
         ]),
       ),
     );
@@ -1050,26 +1046,26 @@ class _HomePageState extends State<HomePage> {
   /// kartu TASK. Murni navigasi — tidak menyaring apa pun di sini, sehingga perilaku kartu TASK,
   /// kartu MODUL/FAB, dan status peta tidak berubah.
   Widget _homeSearchBar() => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
     child: InkWell(
       key: const Key('homeSearchBar'),
       onTap: _openSearch,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: KC.border2),
+          border: Border.all(color: FieldUI.line),
         ),
         child: const Row(
           children: [
-            Icon(Icons.search, size: 18, color: KC.faint),
+            Icon(Symbols.search_rounded, size: 20, color: KC.text2),
             SizedBox(width: 8),
             Expanded(
               child: Text('Cari tugas, pengajuan, petani, kebun…',
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, color: KC.faint)),
+                  style: TextStyle(fontSize: 14, color: KC.text2)),
             ),
           ],
         ),
@@ -1106,8 +1102,8 @@ class _HomePageState extends State<HomePage> {
     final shown = flat.length > _homeTaskCap ? flat.sublist(0, _homeTaskCap) : flat;
     final rest = flat.length - shown.length;
     return _section(
-      'TASK',
-      Icons.wb_sunny_outlined,
+      'Daftar Tugas',
+      Icons.event_note_outlined,
       key: const Key('menuDop'),
       trailing: Flexible(
         child: Text(
@@ -1115,30 +1111,24 @@ class _HomePageState extends State<HomePage> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.right,
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-              color: late.isEmpty ? KC.green : KC.warn),
+          style: FieldUI.figure.copyWith(color: late.isEmpty ? KC.green : FieldUI.warning),
         ),
       ),
       children: [
         if (shown.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             child: Row(
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(color: KC.greenSoft, borderRadius: BorderRadius.circular(11)),
-                  child: const Icon(Icons.event_available_outlined, size: 18, color: KC.green),
-                ),
-                const SizedBox(width: 10),
+                const Icon(Icons.event_available_outlined, size: 20, color: KC.green),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         _tasks.isEmpty ? 'Data tugas belum tersimpan' : 'Tidak ada tugas hari ini',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: KC.text),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: KC.text),
                       ),
                       Text(
                         _tasks.isEmpty
@@ -1146,7 +1136,7 @@ class _HomePageState extends State<HomePage> {
                             : 'Buka Tugas saya untuk melihat semua jadwal.',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5, color: KC.muted),
+                        style: FieldUI.caption,
                       ),
                     ],
                   ),
@@ -1164,17 +1154,18 @@ class _HomePageState extends State<HomePage> {
         InkWell(
           onTap: _openDop,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(13, 9, 10, 9),
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: KC.border2))),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     rest > 0 ? 'Filter & semua tugas · $rest lagi' : 'Filter & semua tugas',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.green),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: KC.green),
                   ),
                 ),
-                const Icon(Icons.chevron_right, size: 18, color: KC.green),
+                const Icon(Icons.chevron_right, size: 20, color: KC.green),
               ],
             ),
           ),
@@ -1384,7 +1375,7 @@ class _HomePageState extends State<HomePage> {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: KC.text)),
             const SizedBox(height: 3),
             const Text('Pilih modul — formnya tetap sama seperti sebelumnya.',
-                style: TextStyle(fontSize: 12, color: KC.muted)),
+                style: TextStyle(fontSize: 12, color: KC.text2)),
             const SizedBox(height: 6),
             _modulRow(
               const Key('menuAkuisisi'),
@@ -1444,10 +1435,10 @@ class _HomePageState extends State<HomePage> {
         child: Icon(icon, color: c, size: 21),
       ),
       title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: KC.text)),
-      subtitle: Text(sub, style: const TextStyle(fontSize: 11.5, color: KC.muted)),
+      subtitle: Text(sub, style: const TextStyle(fontSize: 11.5, color: KC.text2)),
       trailing: on
-          ? const Icon(Icons.chevron_right, size: 18, color: KC.muted)
-          : const Text('belum bisa', style: TextStyle(fontSize: 11, color: KC.muted)),
+          ? const Icon(Icons.chevron_right, size: 18, color: KC.text2)
+          : const Text('belum bisa', style: TextStyle(fontSize: 11, color: KC.text2)),
     );
   }
 
@@ -1469,6 +1460,7 @@ class _HomePageState extends State<HomePage> {
     }
     await Navigator.push(context, MaterialPageRoute(builder: (_) => MonevPage(
       store: widget.store, user: u, api: widget.api, submit: widget.submit, gap: pkg,
+      enableInspection:_canInspect,
       kebun: monevKebunFrom(_kebunRows()), task: task, kebunId: kebunId, section: section,
       userId: u.id, onBundleAbsorbed: (_) => _load(),
     )));
@@ -1514,43 +1506,31 @@ class _HomePageState extends State<HomePage> {
   /// Kartu section: kepala berikon + isi, supaya batas antar bagian kelihatan jelas.
   Widget _section(String title, IconData icon, {Widget? trailing, Key? key, required List<Widget> children}) => Container(
     key: key,
-    margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: KC.border2),
-      boxShadow: const [BoxShadow(color: Color(0x0F0B3D20), blurRadius: 10, offset: Offset(0, 3))],
-    ),
+    margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+    decoration: const BoxDecoration(color: Colors.white, borderRadius: FieldUI.panel),
     clipBehavior: Clip.antiAlias,
     child: Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
-          child: Row(
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(color: KC.greenSoft, borderRadius: BorderRadius.circular(7)),
-                child: Icon(icon, size: 13, color: KC.green),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: .5,
-                    color: KC.text,
-                  ),
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: LayoutBuilder(builder: (context, box) {
+            final compact = box.maxWidth < 300 || MediaQuery.textScalerOf(context).scale(16) > 18;
+            final heading = Row(children: [
+              Icon(icon, size: 20, color: KC.green),
+              const SizedBox(width: 12),
+              Expanded(child: Semantics(header: true, child: Text(title, style: FieldUI.heading))),
+            ]);
+            if (trailing == null) return heading;
+            if (compact) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                heading,
+                Padding(padding: const EdgeInsets.only(left: 32, top: 4),
+                  child: Row(children: [trailing])),
+              ]);
+            }
+            return Row(children: [Expanded(child: heading), trailing]);
+          }),
         ),
-        const Divider(height: 1, thickness: 1, color: KC.border2),
         ...children,
       ],
     ),
@@ -1574,11 +1554,11 @@ class _HomePageState extends State<HomePage> {
     final preview = list.take(homePreview).toList();
     final rest = list.length - preview.length;
     return _section(
-      'PENGAJUAN',
+      'Pengajuan',
       Icons.inbox_outlined,
       trailing: Text(
         '${all.length}',
-        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: KC.muted),
+        style: FieldUI.figure,
       ),
       children: [
         Padding(
@@ -1696,7 +1676,7 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(width: 8),
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Text(timeLabel(i.time, now), style: const TextStyle(fontSize: 11.5, color: KC.faint)),
+                        child: Text(timeLabel(i.time, now), style: const TextStyle(fontSize: 11.5, color: KC.text2)),
                       ),
                     ],
                   ),
@@ -1705,7 +1685,7 @@ class _HomePageState extends State<HomePage> {
                     '${i.code} · ${i.sub}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, color: KC.muted),
+                    style: const TextStyle(fontSize: 12.5, color: KC.text2),
                   ),
                   const SizedBox(height: 6),
                   Row(
@@ -1731,7 +1711,7 @@ class _HomePageState extends State<HomePage> {
                             i.gap ? '${i.prog}/${i.of} parameter' : '${i.prog}/${i.of} langkah',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11.5, color: KC.faint),
+                            style: const TextStyle(fontSize: 11.5, color: KC.text2),
                           ),
                         ),
                       ],
@@ -1758,7 +1738,7 @@ class _HomePageState extends State<HomePage> {
         Expanded(
           child: Text(
             t,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.muted, letterSpacing: .6),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: KC.text2, letterSpacing: .6),
           ),
         ),
         ?trailing,
@@ -1767,7 +1747,7 @@ class _HomePageState extends State<HomePage> {
   );
 
   Widget _card(List<Widget> kids) => Container(
-    margin: const EdgeInsets.symmetric(horizontal: 14),
+    margin: const EdgeInsets.symmetric(horizontal: 16),
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
@@ -1779,7 +1759,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _alert(String title, String body, {required bool bad, Widget? action, Key? key}) => Container(
     key: key,
-    margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
     padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
     decoration: BoxDecoration(color: bad ? KC.errorSoft : KC.warnSoft, borderRadius: BorderRadius.circular(14)),
     child: Row(
@@ -1826,12 +1806,23 @@ class _HomePageState extends State<HomePage> {
         Text(
           body,
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 13, color: KC.muted),
+          style: const TextStyle(fontSize: 13, color: KC.text2),
         ),
         if (action != null) ...[const SizedBox(height: 12), action],
       ],
     ),
   );
+
+  bool get _canInspect=>cocoInspectionStaging && widget.demo && widget.user!=null &&
+      widget.api?.token!=null && inspectionEndpointConfigured &&
+      widget.user!.roles.any(submitterRoles.contains);
+
+  void _openInspection(bool camera){
+    if(!_canInspect)return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder:(_)=>KakaoInspectionPage(api:widget.api!,startCamera:camera,
+        pending: PendingInspection(widget.store, widget.user!.id, 'quick'))));
+  }
 
   Widget _home() {
     final now = widget.now ?? DateTime.now();
@@ -1842,6 +1833,8 @@ class _HomePageState extends State<HomePage> {
       children: [
         _homeSearchBar(),
         if (widget.user != null) _heroCard(),
+        if (_canInspect)
+          FieldEntry(camera:()=>_openInspection(true),gallery:()=>_openInspection(false)),
         if (widget.error.isNotEmpty)
           _alert(
             '',

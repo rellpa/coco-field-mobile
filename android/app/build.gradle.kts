@@ -51,6 +51,14 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            val inspectionPackage = System.getenv("COCO_INSPECTION_TEST_PACKAGE")
+            when (inspectionPackage) {
+                "1" -> applicationIdSuffix = ".analisisuji"
+                "usb" -> applicationIdSuffix = ".analisisuji.usb"
+            }
+            manifestPlaceholders["cocoDebugLabel"] = if (inspectionPackage == "usb") "COCO Uji USB" else "COCO"
+        }
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }

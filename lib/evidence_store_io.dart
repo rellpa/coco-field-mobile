@@ -34,6 +34,12 @@ class AppDirEvidenceStore implements EvidenceStore {
     return await file.exists() ? file.readAsBytes() : null;
   }
 
+  Future<void> discardPending(String draftId, EvidenceFile file) async {
+    final dir = await _dir(draftId);
+    final target = File('${dir.path}/${file.storedName}');
+    if (await target.exists()) await target.delete();
+  }
+
   @override
   Future<void> prune(String draftId, Set<String> keepIds) async {
     final d = await _dir(draftId);
